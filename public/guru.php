@@ -1,0 +1,295 @@
+<?php
+require_once __DIR__ . '/../includes/auth.php';
+$currentUser = app_require_roles(['supervisor']);
+require_once __DIR__ . '/../includes/db.php';
+
+$search = $_GET['q'] ?? '';
+$search = is_string($search) ? trim($search) : '';
+$flash = $_SESSION['guru_flash'] ?? null;
+unset($_SESSION['guru_flash']);
+
+$teacherToEdit = null;
+$editId = $_GET['edit'] ?? null;
+if ($editId !== null) {
+    $editId = filter_var($editId, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+    if ($editId === false) {
+        http_response_code(400);
+        exit('ID guru tidak valid.');
+    }
+
+    $statement = $pdo->prepare(
+        'SELECT id, user_id, name, employee_number, subject, email, phone
+         FROM teachers
+         WHERE id = :id
+         LIMIT 1'
+    );
+    $statement->execute(['id' => $editId]);
+    $teacherToEdit = $statement->fetch(PDO::FETCH_ASSOC);
+    if ($teacherToEdit === false) {
+        http_response_code(404);
+        exit('Data guru tidak ditemukan.');
+    }
+}
+
+$availableTeacherAccounts = [];
+if ($teacherToEdit !== null) {
+    $accountStatement = $pdo->prepare(
+        "SELECT u.id, u.name, u.username
+         FROM users u
+         WHERE u.role = 'teacher'
+           AND (
+               u.id = :linked_user_id
+               OR (
+                   u.is_active = 1
+                   AND NOT EXISTS (
+                       SELECT 1 FROM teachers linked_teacher
+                       WHERE linked_teacher.user_id = u.id
+                   )
+               )
+           )
+         ORDER BY u.name ASC"
+    );
+    $accountStatement->execute([
+        'linked_user_id' => $teacherToEdit['user_id'] ?? 0,
+    ]);
+    $availableTeacherAccounts = $accountStatement->fetchAll(PDO::FETCH_ASSOC);
+}
+
+$search = function_exists('mb_substr')
+    ? mb_substr($search, 0, 100, 'UTF-8')
+    : substr($search, 0, 100);
+
+if ($search !== '') {
+    $statement = $pdo->prepare(
+        'SELECT t.id, t.name, t.employee_number, t.subject, t.email, t.phone,
+                u.username AS account_username
+         FROM teachers t
+         LEFT JOIN users u ON u.id = t.user_id
+         WHERE t.name LIKE :name
+            OR t.employee_number LIKE :employee_number
+            OR t.subject LIKE :subject
+         ORDER BY t.name ASC'
+    );
+    $term = '%' . $search . '%';
+    $statement->execute([
+        'name' => $term,
+        'employee_number' => $term,
+        'subject' => $term,
+    ]);
+} else {
+    $statement = $pdo->query(
+        'SELECT t.id, t.name, t.employee_number, t.subject, t.email, t.phone,
+                u.username AS account_username
+         FROM teachers t
+         LEFT JOIN users u ON u.id = t.user_id
+         ORDER BY t.name ASC'
+    );
+}
+
+$teachers = $statement->fetchAll(PDO::FETCH_ASSOC);
+$editingId = $teacherToEdit['id'] ?? ($flash['edit_id'] ?? null);
+$formValues = $flash['old'] ?? $teacherToEdit ?? [];
+$roleLabels = [
+    'admin' => 'Administrator',
+    'supervisor' => 'Supervisor',
+];
+$roleLabel = $roleLabels[$currentUser['role']] ?? 'Pengguna';
+$escape = static function ($value): string {
+    return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+};
+?>
+<!doctype html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Data Guru | SI-SUPERVISI</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX" crossorigin="anonymous">
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" rel="stylesheet" integrity="sha512-z3gLpd7yknf1YoNbCzqRKc4qyor8gaKU1qmn+CShxbuBusANI9QpRohGBreCFkKxLhei6S9CQXFEbbKuqLg0DA==" crossorigin="anonymous" referrerpolicy="no-referrer">
+    <link rel="stylesheet" href="assets/css/style.css">
+</head>
+<body>
+    <div class="wrapper">
+        <aside class="sidebar">
+            <div class="logo-section text-center">
+                <img class="school-logo" src="assets/images/logo-sekolah.svg" alt="Logo sekolah">
+                <h2>SI-SUPERVISI</h2>
+                <p>Sistem Informasi<br>Supervisi Pendidikan</p>
+            </div>
+            <ul class="menu-list">
+                <li><a href="dashboard.php"><i class="fas fa-home"></i>Dashboard</a></li>
+                <li class="active"><a href="guru.php"><i class="fas fa-users"></i>Data Guru</a></li>
+                <li><a href="schedules.php"><i class="fas fa-calendar-check"></i>Jadwal Supervisi</a></li>
+                <li><a href="observations.php"><i class="fas fa-clipboard-check"></i>Observasi &amp; Penilaian</a></li>
+                <li><a href="indicators.php"><i class="fas fa-list-check"></i>Indikator Penilaian</a></li>
+                <li><a href="reports.php"><i class="fas fa-chart-column"></i>Laporan</a></li>
+                <li><a href="profile.php"><i class="fas fa-id-card"></i>Profil Saya</a></li>
+                <li><a href="change-password.php"><i class="fas fa-key"></i>Ubah Kata Sandi</a></li>
+                <hr>
+                <li>
+                    <form method="post" action="logout.php">
+                        <input type="hidden" name="csrf_token" value="<?= $escape(app_csrf_token()) ?>">
+                        <button type="submit"><i class="fas fa-right-from-bracket"></i>Keluar</button>
+                    </form>
+                </li>
+            </ul>
+        </aside>
+
+        <main class="content">
+            <div class="topbar">
+                <div>
+                    <h1 class="h4 mb-0">Data Guru</h1>
+                    <span class="text-muted">Kelola direktori guru dan tautkan akun portal bila tersedia.</span>
+                </div>
+                <div class="user-info">
+                    <?= app_user_avatar($currentUser) ?>
+                    <div>
+                        <strong><?= $escape($currentUser['name']) ?></strong>
+                        <br>
+                        <span><?= $escape($roleLabel) ?></span>
+                    </div>
+                </div>
+            </div>
+
+            <?php if (is_array($flash) && isset($flash['message'], $flash['type'])): ?>
+                <div class="alert alert-<?= $escape($flash['type']) ?> mt-4" role="status">
+                    <?= $escape($flash['message']) ?>
+                </div>
+            <?php endif; ?>
+
+            <div class="row g-4 mt-1">
+                <section class="col-lg-4">
+                    <div class="panel-card">
+                        <h2 class="h5 mb-3">
+                            <?= $editingId !== null ? 'Ubah Data Guru' : 'Tambah Guru' ?>
+                        </h2>
+                        <form method="post" action="../actions/guru.php">
+                            <input type="hidden" name="csrf_token" value="<?= $escape(app_csrf_token()) ?>">
+                            <input type="hidden" name="action" value="<?= $editingId !== null ? 'update' : 'create' ?>">
+                            <?php if ($editingId !== null): ?>
+                                <input type="hidden" name="id" value="<?= $escape($editingId) ?>">
+                            <?php endif; ?>
+
+                            <div class="mb-3">
+                                <label class="form-label" for="name">Nama lengkap <span class="text-danger">*</span></label>
+                                <input class="form-control" id="name" name="name" maxlength="150" required value="<?= $escape($formValues['name'] ?? '') ?>">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="employee_number">NIP / nomor identitas</label>
+                                <input class="form-control" id="employee_number" name="employee_number" maxlength="50" value="<?= $escape($formValues['employee_number'] ?? '') ?>">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="subject">Mata pelajaran</label>
+                                <input class="form-control" id="subject" name="subject" maxlength="150" value="<?= $escape($formValues['subject'] ?? '') ?>">
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="email">Email</label>
+                                <input class="form-control" type="email" id="email" name="email" maxlength="254" value="<?= $escape($formValues['email'] ?? '') ?>">
+                            </div>
+                            <div class="mb-4">
+                                <label class="form-label" for="phone">Nomor telepon</label>
+                                <input class="form-control" type="tel" id="phone" name="phone" maxlength="30" value="<?= $escape($formValues['phone'] ?? '') ?>">
+                            </div>
+                            <?php if ($editingId !== null): ?>
+                                <div class="mb-4">
+                                    <?php if ($availableTeacherAccounts !== []): ?>
+                                        <label class="form-label" for="user_id">Tautkan akun portal (opsional)</label>
+                                        <select class="form-select" id="user_id" name="user_id">
+                                            <option value="">Tidak ditautkan</option>
+                                            <?php foreach ($availableTeacherAccounts as $account): ?>
+                                                <option value="<?= (int) $account['id'] ?>" <?= (string) ($formValues['user_id'] ?? '') === (string) $account['id'] ? 'selected' : '' ?>>
+                                                    <?= $escape($account['name']) ?> (<?= $escape($account['username']) ?>)
+                                                </option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                        <div class="form-text">Pilih akun guru aktif yang memang milik guru ini. Jika tidak ada akun yang cocok, biarkan tidak ditautkan.</div>
+                                    <?php else: ?>
+                                        <span class="form-label d-block">Akun portal</span>
+                                        <p class="form-text mb-0">Belum ada akun Guru yang tersedia untuk ditautkan. Admin dapat membuat akun melalui Kelola Pengguna.</p>
+                                    <?php endif; ?>
+                                </div>
+                            <?php endif; ?>
+
+                            <button class="btn btn-success" type="submit">
+                                <?= $editingId !== null ? 'Simpan Perubahan' : 'Simpan Guru' ?>
+                            </button>
+                            <?php if ($editingId !== null): ?>
+                                <a class="btn btn-outline-secondary" href="guru.php">Batal</a>
+                            <?php endif; ?>
+                        </form>
+                    </div>
+                </section>
+
+                <section class="col-lg-8">
+                    <div class="panel-card">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
+                            <div>
+                                <h2 class="h5 mb-1">Daftar Guru</h2>
+                                <span class="text-muted"><?= count($teachers) ?> guru ditampilkan</span>
+                            </div>
+                            <form class="d-flex gap-2" method="get" action="guru.php">
+                                <input
+                                    class="form-control"
+                                    type="search"
+                                    name="q"
+                                    placeholder="Cari nama, NIP, mapel"
+                                    aria-label="Cari guru"
+                                    value="<?= $escape($search) ?>"
+                                >
+                                <button class="btn btn-outline-success" type="submit">Cari</button>
+                                <?php if ($search !== ''): ?>
+                                    <a class="btn btn-outline-secondary" href="guru.php">Reset</a>
+                                <?php endif; ?>
+                            </form>
+                        </div>
+
+                        <div class="table-responsive">
+                            <table class="table align-middle">
+                                <thead>
+                                    <tr>
+                                        <th>Nama</th>
+                                        <th>NIP</th>
+                                        <th>Mata Pelajaran</th>
+                                        <th>Kontak</th>
+                                        <th>Akun Portal</th>
+                                        <th>Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <?php if ($teachers === []): ?>
+                                        <tr>
+                                            <td colspan="6" class="text-center text-muted py-4">
+                                                <?= $search !== '' ? 'Guru tidak ditemukan.' : 'Belum ada data guru.' ?>
+                                            </td>
+                                        </tr>
+                                    <?php else: ?>
+                                        <?php foreach ($teachers as $teacher): ?>
+                                            <tr>
+                                                <td><?= $escape($teacher['name']) ?></td>
+                                                <td><?= $escape($teacher['employee_number'] ?? '-') ?></td>
+                                                <td><?= $escape($teacher['subject'] ?? '-') ?></td>
+                                                <td>
+                                                    <?= $escape($teacher['email'] ?? '-') ?>
+                                                    <?php if (!empty($teacher['phone'])): ?>
+                                                        <br><small class="text-muted"><?= $escape($teacher['phone']) ?></small>
+                                                    <?php endif; ?>
+                                                </td>
+                                                <td><?= $escape($teacher['account_username'] ?? 'Belum ada akun portal') ?></td>
+                                                <td>
+                                                    <a class="btn btn-sm btn-outline-success" href="guru.php?edit=<?= $escape($teacher['id']) ?>">
+                                                        Ubah
+                                                    </a>
+                                                </td>
+                                            </tr>
+                                        <?php endforeach; ?>
+                                    <?php endif; ?>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </div>
+</body>
+</html>

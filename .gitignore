@@ -1,0 +1,20 @@
+/includes/local_config.php
+/storage/*
+!/storage/.htaccess
+
+# Local dependencies and editor settings
+/vendor/
+/.vscode/
+
+# Local secrets and generated files
+.env
+.env.*
+*.log
+*.tmp
+*.bak
+
+# Documents and archives excluded from the repository
+*.zip
+*.ppt
+*.pptx
+*.pdf
