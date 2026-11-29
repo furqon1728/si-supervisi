@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../includes/auth.php';
 $currentUser = app_require_roles(['admin']);
 require_once __DIR__ . '/../../includes/db.php';
+require_once __DIR__ . '/../../includes/user_accounts.php';
 
 $userId = filter_var($_GET['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 if ($userId === false || $userId === null) {
@@ -20,6 +21,18 @@ $managedUser = $statement->fetch(PDO::FETCH_ASSOC);
 if ($managedUser === false) {
     http_response_code(404);
     exit('Pengguna tidak ditemukan.');
+}
+$deletionBlockers = app_user_account_deletion_blockers($pdo, (int) $managedUser['id']);
+if ((int) $managedUser['id'] === (int) $currentUser['id']) {
+    $deletionBlockers[] = 'akun yang sedang digunakan tidak dapat dihapus';
+}
+if ($managedUser['role'] === 'admin' && (int) $managedUser['is_active'] === 1) {
+    $activeAdminCount = (int) $pdo->query(
+        "SELECT COUNT(*) FROM users WHERE role = 'admin' AND is_active = 1"
+    )->fetchColumn();
+    if ($activeAdminCount <= 1) {
+        $deletionBlockers[] = 'akun ini adalah admin aktif terakhir';
+    }
 }
 $flash = $_SESSION['admin_flash'] ?? null;
 unset($_SESSION['admin_flash']);
@@ -54,6 +67,8 @@ $roleLabels = [
                 <li><a href="dashboard.php"><i class="fas fa-gauge"></i>Dashboard Admin</a></li>
                 <li class="active"><a href="users.php"><i class="fas fa-users-gear"></i>Kelola Pengguna</a></li>
                 <li><a href="school-settings.php"><i class="fas fa-school"></i>Data Sekolah</a></li>
+                <li><a href="activity-log.php"><i class="fas fa-clock-rotate-left"></i>Riwayat Aktivitas</a></li>
+                <li><a href="backup.php"><i class="fas fa-database"></i>Backup Data</a></li>
                 <li><a href="../profile.php"><i class="fas fa-id-card"></i>Profil Saya</a></li>
                 <li><a href="../change-password.php"><i class="fas fa-key"></i>Ubah Kata Sandi</a></li>
                 <hr>
@@ -154,6 +169,38 @@ $roleLabels = [
                         </form>
                     </div>
                     <a class="btn btn-link mt-3" href="users.php">Kembali ke daftar pengguna</a>
+                </section>
+
+                <section class="col-12">
+                    <div class="panel-card border-danger-subtle">
+                        <h2 class="h5 text-danger">Hapus Akun Permanen</h2>
+                        <?php if ($deletionBlockers === []): ?>
+                            <p class="mb-3">
+                                Akun ini belum diubah setelah dibuat dan tidak memiliki data profil, tautan, atau aktivitas supervisi yang tercatat.
+                                Penghapusan tidak dapat dibatalkan. Login berhasil dan perubahan tercatat sejak fitur Riwayat Aktivitas dipasang;
+                                riwayat sebelum pemasangan tidak tersedia.
+                            </p>
+                            <form method="post" action="../../actions/users.php">
+                                <input type="hidden" name="csrf_token" value="<?= $escape(app_csrf_token()) ?>">
+                                <input type="hidden" name="action" value="delete">
+                                <input type="hidden" name="id" value="<?= (int) $managedUser['id'] ?>">
+                                <div class="form-check mb-3">
+                                    <input class="form-check-input" type="checkbox" id="confirm_delete" name="confirm_delete" value="1" required>
+                                    <label class="form-check-label" for="confirm_delete">
+                                        Saya memahami akun <?= $escape($managedUser['username']) ?> akan dihapus permanen.
+                                    </label>
+                                </div>
+                                <button class="btn btn-danger" type="submit">Hapus Permanen</button>
+                            </form>
+                        <?php else: ?>
+                            <p class="mb-2">Akun ini tidak dapat dihapus permanen. Gunakan status nonaktif agar data dan riwayat tetap terjaga.</p>
+                            <ul class="mb-0">
+                                <?php foreach ($deletionBlockers as $blocker): ?>
+                                    <li><?= $escape(ucfirst($blocker)) ?>.</li>
+                                <?php endforeach; ?>
+                            </ul>
+                        <?php endif; ?>
+                    </div>
                 </section>
             </div>
         </main>

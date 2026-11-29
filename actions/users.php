@@ -2,6 +2,8 @@
 require_once __DIR__ . '/../includes/auth.php';
 $currentUser = app_require_roles(['admin']);
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/audit_log.php';
+require_once __DIR__ . '/../includes/user_accounts.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Allow: POST');
@@ -34,7 +36,7 @@ $textLength = static function (string $value): int {
     return function_exists('mb_strlen') ? mb_strlen($value, 'UTF-8') : strlen($value);
 };
 
-if (!in_array($action, ['create', 'update', 'reset_password'], true)) {
+if (!in_array($action, ['create', 'update', 'reset_password', 'delete'], true)) {
     http_response_code(400);
     exit('Aksi tidak valid.');
 }
@@ -95,6 +97,15 @@ if ($action === 'create') {
         'password_hash' => password_hash($password, PASSWORD_DEFAULT),
         'role' => $role,
     ]);
+    $newUserId = (int) $pdo->lastInsertId();
+    app_write_audit_log(
+        $pdo,
+        $currentUser,
+        'account.created',
+        'user',
+        $newUserId,
+        'Akun ' . $username . ' dibuat dengan role ' . $role . '.'
+    );
     $pdo->commit();
 
     $flash('success', 'Akun berhasil dibuat.');
@@ -102,7 +113,7 @@ if ($action === 'create') {
 
 $userId = (int) $userId;
 $statement = $pdo->prepare(
-    'SELECT id, role, is_active
+    'SELECT id, username, role, is_active
      FROM users
      WHERE id = :id
      LIMIT 1'
@@ -112,6 +123,75 @@ $targetUser = $statement->fetch(PDO::FETCH_ASSOC);
 if ($targetUser === false) {
     http_response_code(404);
     exit('Pengguna tidak ditemukan.');
+}
+
+if ($action === 'delete') {
+    if (($_POST['confirm_delete'] ?? null) !== '1') {
+        $flash('danger', 'Konfirmasi penghapusan belum diberikan.', [], $userId);
+    }
+    if ($userId === (int) $currentUser['id']) {
+        $flash('danger', 'Akun yang sedang digunakan tidak dapat dihapus.', [], $userId);
+    }
+
+    $pdo->beginTransaction();
+    $targetLock = $pdo->prepare(
+        'SELECT id, username, role, is_active FROM users WHERE id = :id FOR UPDATE'
+    );
+    $targetLock->execute(['id' => $userId]);
+    $targetUser = $targetLock->fetch(PDO::FETCH_ASSOC);
+    if ($targetUser === false) {
+        $pdo->rollBack();
+        http_response_code(404);
+        exit('Pengguna tidak ditemukan.');
+    }
+
+    $activeAdmins = $pdo->query(
+        "SELECT id FROM users WHERE role = 'admin' AND is_active = 1 FOR UPDATE"
+    )->fetchAll(PDO::FETCH_COLUMN);
+    if (
+        $targetUser['role'] === 'admin'
+        && (int) $targetUser['is_active'] === 1
+        && count($activeAdmins) <= 1
+    ) {
+        $pdo->rollBack();
+        $flash('danger', 'Admin aktif terakhir tidak dapat dihapus.', [], $userId);
+    }
+
+    $deletionBlockers = app_user_account_deletion_blockers($pdo, $userId);
+    if ($deletionBlockers !== []) {
+        $pdo->rollBack();
+        $flash(
+            'danger',
+            'Akun tidak dapat dihapus karena ' . implode(', ', $deletionBlockers) . '.',
+            [],
+            $userId
+        );
+    }
+
+    try {
+        $deleteStatement = $pdo->prepare('DELETE FROM users WHERE id = :id');
+        $deleteStatement->execute(['id' => $userId]);
+        app_write_audit_log(
+            $pdo,
+            $currentUser,
+            'account.deleted',
+            'user',
+            $userId,
+            'Akun ' . $targetUser['username'] . ' dihapus permanen.'
+        );
+        $pdo->commit();
+    } catch (PDOException $exception) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        if ($exception->getCode() === '23000') {
+            error_log('Unable to delete linked user account ' . $userId . ': ' . $exception->getMessage());
+            $flash('danger', 'Akun tidak dapat dihapus karena sudah memiliki keterkaitan. Data tidak diubah.', [], $userId);
+        }
+        throw $exception;
+    }
+
+    $flash('success', 'Akun berhasil dihapus permanen.');
 }
 
 if ($action === 'reset_password') {
@@ -127,6 +207,7 @@ if ($action === 'reset_password') {
         $flash('danger', 'Konfirmasi password tidak cocok.', [], $userId);
     }
 
+    $pdo->beginTransaction();
     $statement = $pdo->prepare(
         'UPDATE users
          SET password_hash = :password_hash
@@ -136,6 +217,15 @@ if ($action === 'reset_password') {
         'password_hash' => password_hash($password, PASSWORD_DEFAULT),
         'id' => $userId,
     ]);
+    app_write_audit_log(
+        $pdo,
+        $currentUser,
+        'account.password_reset',
+        'user',
+        $userId,
+        'Password akun ' . $targetUser['username'] . ' direset oleh admin.'
+    );
+    $pdo->commit();
     $flash('success', 'Password akun berhasil direset.', [], $userId);
 }
 
@@ -215,6 +305,14 @@ $statement->execute([
     'is_active' => $isActive,
     'id' => $userId,
 ]);
+app_write_audit_log(
+    $pdo,
+    $currentUser,
+    'account.updated',
+    'user',
+    $userId,
+    'Data akun ' . $username . ' dan pengaturan akses diperbarui.'
+);
 if ($role !== 'teacher') {
     $teacherStatement = $pdo->prepare('UPDATE teachers SET user_id = NULL WHERE user_id = :user_id');
     $teacherStatement->execute(['user_id' => $userId]);

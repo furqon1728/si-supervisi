@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 $currentUser = app_require_roles(['supervisor', 'teacher']);
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/notifications.php';
 require_once __DIR__ . '/../includes/school_media.php';
 require_once __DIR__ . '/../includes/teacher_profile.php';
 
@@ -384,6 +385,7 @@ ob_start();
                 <p><?= $isSupervisor ? 'Sistem Informasi<br>Supervisi Pendidikan' : 'Portal Guru' ?></p>
             </div>
             <ul class="menu-list">
+                <?= app_notification_navigation_item($pdo, $currentUser) ?>
                 <?php if ($isSupervisor): ?>
                     <li><a href="dashboard.php"><i class="fas fa-home"></i>Dashboard</a></li>
                     <li><a href="guru.php"><i class="fas fa-users"></i>Data Guru</a></li>

@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 $currentUser = app_require_roles(['admin']);
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/audit_log.php';
 require_once __DIR__ . '/../includes/school_media.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -115,6 +116,14 @@ try {
         'principal_signature_consent_at' => $consentAt,
         'updated_by_user_id' => $currentUser['id'],
     ]);
+    app_write_audit_log(
+        $pdo,
+        $currentUser,
+        'school.settings_updated',
+        'school_settings',
+        1,
+        'Data sekolah diperbarui.'
+    );
     $pdo->commit();
     $committed = true;
 } finally {

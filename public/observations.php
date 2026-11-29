@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 $currentUser = app_require_roles(['supervisor']);
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/notifications.php';
 require_once __DIR__ . '/../includes/supervisor_profile.php';
 
 app_require_supervisor_signature($pdo, $currentUser);
@@ -67,6 +68,7 @@ $stageLabels = [
                 <p>Sistem Informasi<br>Supervisi Pendidikan</p>
             </div>
             <ul class="menu-list">
+                <?= app_notification_navigation_item($pdo, $currentUser) ?>
                 <li><a href="dashboard.php"><i class="fas fa-home"></i>Dashboard</a></li>
                 <li><a href="guru.php"><i class="fas fa-users"></i>Data Guru</a></li>
                 <li><a href="schedules.php"><i class="fas fa-calendar-check"></i>Jadwal Supervisi</a></li>

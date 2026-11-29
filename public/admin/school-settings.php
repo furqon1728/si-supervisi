@@ -55,6 +55,8 @@ $escape = static function ($value): string {
                 <li><a href="dashboard.php"><i class="fas fa-gauge"></i>Dashboard Admin</a></li>
                 <li><a href="users.php"><i class="fas fa-users-gear"></i>Kelola Pengguna</a></li>
                 <li class="active"><a href="school-settings.php"><i class="fas fa-school"></i>Data Sekolah</a></li>
+                <li><a href="activity-log.php"><i class="fas fa-clock-rotate-left"></i>Riwayat Aktivitas</a></li>
+                <li><a href="backup.php"><i class="fas fa-database"></i>Backup Data</a></li>
                 <li><a href="../profile.php"><i class="fas fa-id-card"></i>Profil Saya</a></li>
                 <li><a href="../change-password.php"><i class="fas fa-key"></i>Ubah Kata Sandi</a></li>
                 <hr>

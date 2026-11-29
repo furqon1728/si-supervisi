@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../includes/auth.php';
 $currentUser = app_require_roles(['teacher']);
 require_once __DIR__ . '/../../includes/db.php';
+require_once __DIR__ . '/../../includes/notifications.php';
 require_once __DIR__ . '/../../includes/schedules.php';
 require_once __DIR__ . '/../../includes/teacher_profile.php';
 
@@ -148,6 +149,7 @@ $observationStages = [
                 <p>Portal Guru</p>
             </div>
             <ul class="menu-list">
+                <?= app_notification_navigation_item($pdo, $currentUser) ?>
                 <li class="active"><a href="dashboard.php"><i class="fas fa-home"></i>Dashboard</a></li>
                 <li><a href="../profile.php"><i class="fas fa-id-card"></i>Profil Saya</a></li>
                 <li><a href="../schedules.php"><i class="fas fa-calendar-check"></i>Jadwal Supervisi</a></li>

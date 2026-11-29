@@ -2,6 +2,8 @@
 require_once __DIR__ . '/../includes/auth.php';
 $currentUser = app_require_roles(['supervisor', 'teacher']);
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/audit_log.php';
+require_once __DIR__ . '/../includes/notifications.php';
 require_once __DIR__ . '/../includes/supervision_documents.php';
 require_once __DIR__ . '/../includes/teacher_profile.php';
 
@@ -117,6 +119,28 @@ if ($action === 'review') {
         'review_notes' => trim($reviewNotes) !== '' ? trim($reviewNotes) : null,
         'id' => $documentId,
     ]);
+    app_write_audit_log(
+        $pdo,
+        $currentUser,
+        'document.reviewed',
+        'document',
+        (int) $documentId,
+        $decision === 'approved' ? 'RPP disetujui.' : 'RPP diminta untuk direvisi.'
+    );
+    if ($schedule['teacher_user_id'] !== null) {
+        app_create_notification(
+            $pdo,
+            (int) $schedule['teacher_user_id'],
+            $decision === 'approved' ? 'document.approved' : 'document.revision_requested',
+            $decision === 'approved' ? 'RPP disetujui' : 'RPP perlu direvisi',
+            $decision === 'approved'
+                ? 'RPP Anda telah disetujui supervisor.'
+                : 'RPP Anda perlu direvisi. Buka dokumen untuk melihat catatan supervisor.',
+            'teacher/supervision-documents.php?schedule_id=' . $scheduleId,
+            'document',
+            (int) $documentId
+        );
+    }
     $pdo->commit();
     $flash('success', $decision === 'approved' ? 'RPP disetujui.' : 'Permintaan revisi RPP dikirim kepada guru.');
 }
@@ -163,6 +187,14 @@ if ($action === 'delete') {
 
     $deleteStatement = $pdo->prepare('DELETE FROM supervision_documents WHERE id = :id');
     $deleteStatement->execute(['id' => $documentId]);
+    app_write_audit_log(
+        $pdo,
+        $currentUser,
+        'document.deleted',
+        'document',
+        (int) $documentId,
+        'Lampiran supervisi dihapus oleh pengunggah.'
+    );
     $pdo->commit();
     app_delete_supervision_document_file((string) $document['stored_path']);
     $flash('success', 'Lampiran berhasil dihapus.');
@@ -268,6 +300,26 @@ try {
             'uploaded_by_user_id' => $currentUser['id'],
             'review_status' => $category === 'lesson_plan' ? 'pending' : 'not_required',
         ]);
+    }
+    app_write_audit_log(
+        $pdo,
+        $currentUser,
+        'document.uploaded',
+        'schedule',
+        $scheduleId,
+        count($uploads) . ' lampiran kategori ' . $category . ' diunggah.'
+    );
+    if ($category === 'lesson_plan' && $lockedSchedule['reviewed_by_user_id'] !== null) {
+        app_create_notification(
+            $pdo,
+            (int) $lockedSchedule['reviewed_by_user_id'],
+            'document.uploaded',
+            'RPP baru menunggu telaah',
+            'RPP baru dari ' . $currentUser['name'] . ' menunggu telaah supervisor.',
+            'observation.php?schedule_id=' . $scheduleId . '&stage=pre_observation',
+            'schedule',
+            $scheduleId
+        );
     }
     $pdo->commit();
     $committed = true;

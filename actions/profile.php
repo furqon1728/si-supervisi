@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 $currentUser = app_require_roles(['admin', 'supervisor', 'teacher']);
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/audit_log.php';
 require_once __DIR__ . '/../includes/user_media.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -221,6 +222,14 @@ try {
         $saveTeacher->execute();
     }
 
+    app_write_audit_log(
+        $pdo,
+        $currentUser,
+        'profile.updated',
+        'profile',
+        (int) $currentUser['id'],
+        'Profil pengguna diperbarui.'
+    );
     $pdo->commit();
 } catch (InvalidArgumentException $exception) {
     if ($pdo->inTransaction()) {

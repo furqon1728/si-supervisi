@@ -1,7 +1,8 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-app_require_roles(['supervisor']);
+$currentUser = app_require_roles(['supervisor']);
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/audit_log.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Allow: POST');
@@ -44,12 +45,23 @@ if ($action === 'toggle') {
         $flash('danger', 'Butir aktif harus menggunakan skala 1–4. Butir arsip lama tidak dapat diaktifkan kembali.');
     }
 
+    $pdo->beginTransaction();
     $statement = $pdo->prepare(
         'UPDATE indicators
          SET is_active = CASE WHEN is_active = 1 THEN 0 ELSE 1 END
          WHERE id = :id'
     );
     $statement->execute(['id' => $id]);
+    $newStatus = (int) $current['is_active'] === 1 ? 'dinonaktifkan' : 'diaktifkan';
+    app_write_audit_log(
+        $pdo,
+        $currentUser,
+        'indicator.toggled',
+        'indicator',
+        (int) $id,
+        'Indikator ' . $current['code'] . ' ' . $newStatus . '.'
+    );
+    $pdo->commit();
     $flash('success', 'Status indikator berhasil diperbarui.');
 }
 
@@ -150,6 +162,7 @@ if ($duplicateStatement->fetchColumn() !== false) {
 
 if ($action === 'create') {
     $sortOrder = (int) $pdo->query('SELECT COALESCE(MAX(sort_order), 0) + 1 FROM indicators')->fetchColumn();
+    $pdo->beginTransaction();
     $statement = $pdo->prepare(
         'INSERT INTO indicators (code, name, description, max_score, sort_order, is_active)
          VALUES (:code, :name, :description, :max_score, :sort_order, 1)'
@@ -161,9 +174,20 @@ if ($action === 'create') {
         'max_score' => number_format($maxScoreValue, 2, '.', ''),
         'sort_order' => $sortOrder,
     ]);
+    $indicatorId = (int) $pdo->lastInsertId();
+    app_write_audit_log(
+        $pdo,
+        $currentUser,
+        'indicator.created',
+        'indicator',
+        $indicatorId,
+        'Indikator ' . $code . ' ditambahkan.'
+    );
+    $pdo->commit();
     $flash('success', 'Indikator berhasil ditambahkan.');
 }
 
+$pdo->beginTransaction();
 $statement = $pdo->prepare(
     'UPDATE indicators
      SET code = :code,
@@ -185,8 +209,19 @@ if ($statement->rowCount() === 0) {
     $existsStatement = $pdo->prepare('SELECT id FROM indicators WHERE id = :id');
     $existsStatement->execute(['id' => $id]);
     if ($existsStatement->fetchColumn() === false) {
+        $pdo->rollBack();
         http_response_code(404);
         exit('Indikator tidak ditemukan.');
     }
+} else {
+    app_write_audit_log(
+        $pdo,
+        $currentUser,
+        'indicator.updated',
+        'indicator',
+        (int) $id,
+        'Indikator ' . $code . ' diperbarui.'
+    );
 }
+$pdo->commit();
 $flash('success', 'Indikator berhasil diperbarui.');

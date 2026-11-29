@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 $currentUser = app_require_roles(['supervisor']);
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/audit_log.php';
 require_once __DIR__ . '/../includes/supervisor_profile.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -176,6 +177,7 @@ $observationStatement->execute([
     'stage' => $stage,
 ]);
 $observationId = $observationStatement->fetchColumn();
+$isNewObservation = $observationId === false;
 if ($observationId === false) {
     $observationStatement = $pdo->prepare(
         'INSERT INTO observations
@@ -233,6 +235,14 @@ if ((int) $stageCountStatement->fetchColumn() === count($stageKeys)) {
     );
     $completeStatement->execute(['id' => $scheduleId]);
 }
+app_write_audit_log(
+    $pdo,
+    $currentUser,
+    $isNewObservation ? 'observation.created' : 'observation.updated',
+    'observation',
+    (int) $observationId,
+    $stages[$stage] . ' pada jadwal #' . $scheduleId . ' disimpan.'
+);
 $pdo->commit();
 
 $flash('success', $stages[$stage] . ' berhasil disimpan.', $scheduleId, $stage);

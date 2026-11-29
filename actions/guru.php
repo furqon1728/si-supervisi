@@ -1,7 +1,8 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-app_require_roles(['supervisor']);
+$currentUser = app_require_roles(['supervisor']);
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/audit_log.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Allow: POST');
@@ -108,6 +109,7 @@ if ($employeeNumber !== null) {
 }
 
 if ($action === 'create') {
+    $pdo->beginTransaction();
     $statement = $pdo->prepare(
         'INSERT INTO teachers (name, employee_number, subject, email, phone)
          VALUES (:name, :employee_number, :subject, :email, :phone)'
@@ -119,6 +121,16 @@ if ($action === 'create') {
         'email' => $email,
         'phone' => $phone,
     ]);
+    $teacherId = (int) $pdo->lastInsertId();
+    app_write_audit_log(
+        $pdo,
+        $currentUser,
+        'teacher.created',
+        'teacher',
+        $teacherId,
+        'Data guru baru ditambahkan.'
+    );
+    $pdo->commit();
 
     $flash('success', 'Data guru berhasil ditambahkan.');
 }
@@ -186,6 +198,14 @@ $statement->execute([
     'phone' => $phone,
     'id' => $editId,
 ]);
+app_write_audit_log(
+    $pdo,
+    $currentUser,
+    'teacher.updated',
+    'teacher',
+    $editId,
+    'Data guru dan tautan akun diperbarui.'
+);
 if ($accountId !== null) {
     $accountNameStatement = $pdo->prepare(
         'UPDATE users SET name = :name WHERE id = :user_id AND role = \'teacher\''

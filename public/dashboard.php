@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 $currentUser = app_require_roles(['supervisor']);
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/notifications.php';
 require_once __DIR__ . '/../includes/schedules.php';
 $displayName = htmlspecialchars($currentUser['name'], ENT_QUOTES, 'UTF-8');
 $scheduleReminders = app_get_schedule_reminders(
@@ -172,6 +173,7 @@ $roleLabel = $roleLabels[$currentUser['role']] ?? 'Pengguna';
         </div>
 
         <ul class="menu-list">
+            <?= app_notification_navigation_item($pdo, $currentUser) ?>
 
             <li class="active">
                 <a href="dashboard.php">

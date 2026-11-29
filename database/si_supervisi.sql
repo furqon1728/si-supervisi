@@ -130,6 +130,28 @@ CREATE TABLE IF NOT EXISTS supervision_documents (
   DEFAULT CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
 
+CREATE TABLE IF NOT EXISTS notifications (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    user_id BIGINT UNSIGNED NOT NULL,
+    event_type VARCHAR(64) NOT NULL,
+    title VARCHAR(150) NOT NULL,
+    message VARCHAR(255) NOT NULL,
+    target_path VARCHAR(255) NOT NULL,
+    entity_type VARCHAR(32) NOT NULL,
+    entity_id BIGINT UNSIGNED NOT NULL,
+    read_at DATETIME NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_notifications_user_created (user_id, created_at, id),
+    KEY idx_notifications_user_read (user_id, read_at),
+    CONSTRAINT fk_notifications_user
+        FOREIGN KEY (user_id) REFERENCES users (id)
+        ON UPDATE CASCADE
+        ON DELETE CASCADE
+) ENGINE=InnoDB
+  DEFAULT CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
 CREATE TABLE IF NOT EXISTS observations (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     schedule_id BIGINT UNSIGNED NOT NULL,
@@ -237,3 +259,27 @@ VALUES
     ('B-7c', 'Memberikan Reward', NULL, 4.00, 33, 1),
     ('B-7d', 'Melaksanakan Aturan Tata Tertib Kelas', NULL, 4.00, 34, 1),
     ('B-7e', 'Lebih dari 85% Siswa Antusias', NULL, 4.00, 35, 1);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    actor_user_id BIGINT UNSIGNED NULL,
+    actor_name VARCHAR(150) NOT NULL,
+    actor_username VARCHAR(80) NOT NULL,
+    actor_role VARCHAR(30) NOT NULL,
+    event_type VARCHAR(60) NOT NULL,
+    entity_type VARCHAR(60) NOT NULL,
+    entity_id BIGINT UNSIGNED NULL,
+    summary VARCHAR(500) NOT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    KEY idx_audit_logs_created_at (created_at),
+    KEY idx_audit_logs_actor_created_at (actor_user_id, created_at),
+    KEY idx_audit_logs_event_created_at (event_type, created_at),
+    KEY idx_audit_logs_entity (entity_type, entity_id),
+    CONSTRAINT fk_audit_logs_actor
+        FOREIGN KEY (actor_user_id) REFERENCES users (id)
+        ON UPDATE CASCADE
+        ON DELETE SET NULL
+) ENGINE=InnoDB
+  DEFAULT CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;

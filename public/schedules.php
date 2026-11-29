@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 $currentUser = app_require_roles(['supervisor', 'teacher']);
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/notifications.php';
 require_once __DIR__ . '/../includes/schedules.php';
 require_once __DIR__ . '/../includes/teacher_profile.php';
 
@@ -153,6 +154,7 @@ $pageTitle = $isSupervisor ? 'Jadwal Supervisi' : 'Jadwal Saya';
                 <p><?= $isSupervisor ? 'Sistem Informasi Supervisi Pendidikan' : 'Portal Guru' ?></p>
             </div>
             <ul class="menu-list">
+                <?= app_notification_navigation_item($pdo, $currentUser) ?>
                 <?php if ($isSupervisor): ?>
                     <li><a href="dashboard.php"><i class="fas fa-home"></i>Dashboard</a></li>
                     <li><a href="guru.php"><i class="fas fa-users"></i>Data Guru</a></li>
@@ -370,7 +372,7 @@ $pageTitle = $isSupervisor ? 'Jadwal Supervisi' : 'Jadwal Saya';
                                         <tr><td colspan="<?= $isSupervisor ? '4' : '3' ?>" class="text-center text-muted py-4">Belum ada jadwal supervisi.</td></tr>
                                     <?php else: ?>
                                         <?php foreach ($schedules as $schedule): ?>
-                                            <tr>
+                                            <tr id="schedule-<?= (int) $schedule['id'] ?>">
                                                 <?php if ($isSupervisor): ?>
                                                     <td><?= $escape($schedule['teacher_name']) ?><?php if ($schedule['subject']): ?><br><small class="text-muted"><?= $escape($schedule['subject']) ?></small><?php endif; ?></td>
                                                 <?php endif; ?>

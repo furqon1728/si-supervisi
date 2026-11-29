@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 $currentUser = app_require_roles(['supervisor']);
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/notifications.php';
 
 $search = $_GET['q'] ?? '';
 $search = is_string($search) ? trim($search) : '';
@@ -58,34 +59,48 @@ if ($teacherToEdit !== null) {
 $search = function_exists('mb_substr')
     ? mb_substr($search, 0, 100, 'UTF-8')
     : substr($search, 0, 100);
-
+$pageSize = 25;
+$requestedPage = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+$page = $requestedPage === false ? 1 : $requestedPage;
+$whereSql = $search === ''
+    ? ''
+    : ' WHERE t.name LIKE :name
+          OR t.employee_number LIKE :employee_number
+          OR t.subject LIKE :subject
+          OR t.email LIKE :email
+          OR t.phone LIKE :phone
+          OR u.username LIKE :username';
+$parameters = [];
 if ($search !== '') {
-    $statement = $pdo->prepare(
-        'SELECT t.id, t.name, t.employee_number, t.subject, t.email, t.phone,
-                u.username AS account_username
-         FROM teachers t
-         LEFT JOIN users u ON u.id = t.user_id
-         WHERE t.name LIKE :name
-            OR t.employee_number LIKE :employee_number
-            OR t.subject LIKE :subject
-         ORDER BY t.name ASC'
-    );
     $term = '%' . $search . '%';
-    $statement->execute([
+    $parameters = [
         'name' => $term,
         'employee_number' => $term,
         'subject' => $term,
-    ]);
-} else {
-    $statement = $pdo->query(
-        'SELECT t.id, t.name, t.employee_number, t.subject, t.email, t.phone,
-                u.username AS account_username
-         FROM teachers t
-         LEFT JOIN users u ON u.id = t.user_id
-         ORDER BY t.name ASC'
-    );
+        'email' => $term,
+        'phone' => $term,
+        'username' => $term,
+    ];
 }
-
+$countStatement = $pdo->prepare(
+    'SELECT COUNT(*)
+     FROM teachers t
+     LEFT JOIN users u ON u.id = t.user_id' . $whereSql
+);
+$countStatement->execute($parameters);
+$totalTeachers = (int) $countStatement->fetchColumn();
+$totalPages = max(1, (int) ceil($totalTeachers / $pageSize));
+$page = min($page, $totalPages);
+$offset = ($page - 1) * $pageSize;
+$statement = $pdo->prepare(
+    'SELECT t.id, t.name, t.employee_number, t.subject, t.email, t.phone,
+            u.username AS account_username
+     FROM teachers t
+     LEFT JOIN users u ON u.id = t.user_id' . $whereSql . '
+     ORDER BY t.name ASC
+     LIMIT ' . $pageSize . ' OFFSET ' . $offset
+);
+$statement->execute($parameters);
 $teachers = $statement->fetchAll(PDO::FETCH_ASSOC);
 $editingId = $teacherToEdit['id'] ?? ($flash['edit_id'] ?? null);
 $formValues = $flash['old'] ?? $teacherToEdit ?? [];
@@ -106,7 +121,7 @@ $escape = static function ($value): string {
     <title>Data Guru | SI-SUPERVISI</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX" crossorigin="anonymous">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.2/css/all.min.css" rel="stylesheet" integrity="sha512-z3gLpd7yknf1YoNbCzqRKc4qyor8gaKU1qmn+CShxbuBusANI9QpRohGBreCFkKxLhei6S9CQXFEbbKuqLg0DA==" crossorigin="anonymous" referrerpolicy="no-referrer">
-    <link rel="stylesheet" href="assets/css/style.css">
+    <link rel="stylesheet" href="assets/css/style.css?v=search-stability-20261128">
 </head>
 <body>
     <div class="wrapper">
@@ -117,8 +132,11 @@ $escape = static function ($value): string {
                 <p>Sistem Informasi<br>Supervisi Pendidikan</p>
             </div>
             <ul class="menu-list">
+                <?= app_notification_navigation_item($pdo, $currentUser) ?>
                 <li><a href="dashboard.php"><i class="fas fa-home"></i>Dashboard</a></li>
                 <li class="active"><a href="guru.php"><i class="fas fa-users"></i>Data Guru</a></li>
+                <li><a href="import-teachers.php"><i class="fas fa-file-import"></i>Impor CSV Guru</a></li>
+                <li><a href="link-teacher-accounts.php"><i class="fas fa-link"></i>Tautkan Akun Guru</a></li>
                 <li><a href="schedules.php"><i class="fas fa-calendar-check"></i>Jadwal Supervisi</a></li>
                 <li><a href="observations.php"><i class="fas fa-clipboard-check"></i>Observasi &amp; Penilaian</a></li>
                 <li><a href="indicators.php"><i class="fas fa-list-check"></i>Indikator Penilaian</a></li>
@@ -221,75 +239,92 @@ $escape = static function ($value): string {
                 </section>
 
                 <section class="col-lg-8">
-                    <div class="panel-card">
-                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
-                            <div>
-                                <h2 class="h5 mb-1">Daftar Guru</h2>
-                                <span class="text-muted"><?= count($teachers) ?> guru ditampilkan</span>
-                            </div>
-                            <form class="d-flex gap-2" method="get" action="guru.php">
-                                <input
-                                    class="form-control"
-                                    type="search"
-                                    name="q"
-                                    placeholder="Cari nama, NIP, mapel"
-                                    aria-label="Cari guru"
-                                    value="<?= $escape($search) ?>"
-                                >
-                                <button class="btn btn-outline-success" type="submit">Cari</button>
-                                <?php if ($search !== ''): ?>
-                                    <a class="btn btn-outline-secondary" href="guru.php">Reset</a>
-                                <?php endif; ?>
-                            </form>
+                    <div class="panel-card" data-search-panel="teachers">
+                        <div class="mb-3">
+                            <h2 class="h5 mb-1">Daftar Guru</h2>
+                            <span class="text-muted" data-search-count aria-live="polite"><?= $totalTeachers ?> guru ditemukan</span>
+                            <span class="small text-muted ms-2" data-search-status role="status" aria-live="polite"></span>
                         </div>
-
-                        <div class="table-responsive">
-                            <table class="table align-middle">
-                                <thead>
-                                    <tr>
-                                        <th>Nama</th>
-                                        <th>NIP</th>
-                                        <th>Mata Pelajaran</th>
-                                        <th>Kontak</th>
-                                        <th>Akun Portal</th>
-                                        <th>Aksi</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    <?php if ($teachers === []): ?>
+                        <form class="d-flex flex-wrap gap-2 mb-3" method="get" action="guru.php" data-search-form>
+                            <input
+                                class="form-control"
+                                type="search"
+                                name="q"
+                                placeholder="Cari nama, NIP, mapel, atau akun"
+                                aria-label="Cari guru berdasarkan nama, NIP, mata pelajaran, kontak, atau akun"
+                                value="<?= $escape($search) ?>"
+                                data-debounce-search
+                            >
+                            <button class="btn btn-outline-success" type="submit">Cari</button>
+                            <a class="btn btn-outline-secondary <?= $search === '' ? 'd-none' : '' ?>" href="guru.php" data-search-reset>Reset</a>
+                        </form>
+                        <div class="search-results" data-search-results="teachers">
+                            <div class="table-responsive">
+                                <table class="table align-middle">
+                                    <thead>
                                         <tr>
-                                            <td colspan="6" class="text-center text-muted py-4">
-                                                <?= $search !== '' ? 'Guru tidak ditemukan.' : 'Belum ada data guru.' ?>
-                                            </td>
+                                            <th>Nama</th>
+                                            <th>NIP</th>
+                                            <th>Mata Pelajaran</th>
+                                            <th>Kontak</th>
+                                            <th>Akun Portal</th>
+                                            <th>Aksi</th>
                                         </tr>
-                                    <?php else: ?>
-                                        <?php foreach ($teachers as $teacher): ?>
+                                    </thead>
+                                    <tbody>
+                                        <?php if ($teachers === []): ?>
                                             <tr>
-                                                <td><?= $escape($teacher['name']) ?></td>
-                                                <td><?= $escape($teacher['employee_number'] ?? '-') ?></td>
-                                                <td><?= $escape($teacher['subject'] ?? '-') ?></td>
-                                                <td>
-                                                    <?= $escape($teacher['email'] ?? '-') ?>
-                                                    <?php if (!empty($teacher['phone'])): ?>
-                                                        <br><small class="text-muted"><?= $escape($teacher['phone']) ?></small>
-                                                    <?php endif; ?>
-                                                </td>
-                                                <td><?= $escape($teacher['account_username'] ?? 'Belum ada akun portal') ?></td>
-                                                <td>
-                                                    <a class="btn btn-sm btn-outline-success" href="guru.php?edit=<?= $escape($teacher['id']) ?>">
-                                                        Ubah
-                                                    </a>
+                                                <td colspan="6" class="text-center text-muted py-4">
+                                                    <?= $search !== '' ? 'Guru tidak ditemukan.' : 'Belum ada data guru.' ?>
                                                 </td>
                                             </tr>
-                                        <?php endforeach; ?>
-                                    <?php endif; ?>
-                                </tbody>
-                            </table>
+                                        <?php else: ?>
+                                            <?php foreach ($teachers as $teacher): ?>
+                                                <tr>
+                                                    <td><?= $escape($teacher['name']) ?></td>
+                                                    <td><?= $escape($teacher['employee_number'] ?? '-') ?></td>
+                                                    <td><?= $escape($teacher['subject'] ?? '-') ?></td>
+                                                    <td>
+                                                        <?= $escape($teacher['email'] ?? '-') ?>
+                                                        <?php if (!empty($teacher['phone'])): ?>
+                                                            <br><small class="text-muted"><?= $escape($teacher['phone']) ?></small>
+                                                        <?php endif; ?>
+                                                    </td>
+                                                    <td><?= $escape($teacher['account_username'] ?? 'Belum ada akun portal') ?></td>
+                                                    <td>
+                                                        <a class="btn btn-sm btn-outline-success" href="guru.php?edit=<?= $escape($teacher['id']) ?>">
+                                                            Ubah
+                                                        </a>
+                                                    </td>
+                                                </tr>
+                                            <?php endforeach; ?>
+                                        <?php endif; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                            <?php if ($totalPages > 1): ?>
+                                <nav class="mt-3" aria-label="Halaman daftar guru">
+                                    <ul class="pagination pagination-sm justify-content-end mb-0">
+                                        <?php $previousUrl = 'guru.php?' . http_build_query(['q' => $search, 'page' => max(1, $page - 1)]); ?>
+                                        <li class="page-item <?= $page === 1 ? 'disabled' : '' ?>">
+                                            <a class="page-link" href="<?= $escape($previousUrl) ?>" aria-label="Halaman sebelumnya" data-search-page>Sebelumnya</a>
+                                        </li>
+                                        <li class="page-item disabled">
+                                            <span class="page-link">Halaman <?= $page ?> dari <?= $totalPages ?></span>
+                                        </li>
+                                        <?php $nextUrl = 'guru.php?' . http_build_query(['q' => $search, 'page' => min($totalPages, $page + 1)]); ?>
+                                        <li class="page-item <?= $page === $totalPages ? 'disabled' : '' ?>">
+                                            <a class="page-link" href="<?= $escape($nextUrl) ?>" aria-label="Halaman berikutnya" data-search-page>Berikutnya</a>
+                                        </li>
+                                    </ul>
+                                </nav>
+                            <?php endif; ?>
                         </div>
                     </div>
                 </section>
             </div>
         </main>
     </div>
+    <script src="assets/js/list-search.js?v=search-stability-20261128" defer></script>
 </body>
 </html>

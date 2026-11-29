@@ -23,10 +23,29 @@
 
 Untuk instalasi baru, impor hanya `database/si_supervisi.sql`. Jangan menjalankan file di `database/migrations/` sesudahnya karena skema utama sudah mencakup perubahan terbaru.
 
-Folder migrasi tetap disimpan untuk menaikkan database instalasi lama. Migrasi tidak dijalankan otomatis oleh aplikasi dan hanya boleh diterapkan pada database yang belum memiliki perubahan tersebut. Untuk instalasi lama, jalankan `database/migrations/20261128_add_schedule_duration.sql` satu kali sebelum menggunakan kalender jadwal, lalu jalankan `database/migrations/20261128_clear_seeded_principal_name.sql` satu kali sebelum admin mengisi Data Sekolah. Migrasi kedua mengosongkan nama bawaan yang lama agar admin memasukkan nama kepala sekolah yang benar; jalur dan persetujuan tanda tangan yang sudah tersimpan tidak dihapus.
+Folder migrasi tetap disimpan untuk menaikkan database instalasi lama. Migrasi tidak dijalankan otomatis oleh aplikasi dan hanya boleh diterapkan pada database yang belum memiliki perubahan tersebut. Untuk instalasi lama, jalankan `database/migrations/20261128_add_schedule_duration.sql` satu kali sebelum menggunakan kalender jadwal, lalu jalankan `database/migrations/20261128_clear_seeded_principal_name.sql` satu kali sebelum admin mengisi Data Sekolah. Migrasi kedua mengosongkan nama bawaan yang lama agar admin memasukkan nama kepala sekolah yang benar; jalur dan persetujuan tanda tangan yang sudah tersimpan tidak dihapus. Sebelum memakai versi aplikasi yang memiliki Riwayat Aktivitas, jalankan `database/migrations/20261129_add_audit_logs.sql` satu kali untuk membuat tabel log. Sebelum memakai notifikasi dalam aplikasi, jalankan `database/migrations/20261129_add_notifications.sql` satu kali untuk membuat tabel notifikasi.
+
+Untuk database hosting yang sudah berjalan, backup database terlebih dahulu. Terapkan migrasi yang diperlukan sebelum mengunggah/menjalankan kode aplikasi terkait; untuk versi ini, pastikan migrasi audit log dan notifikasi sudah diterapkan. Instalasi baru cukup mengimpor `database/si_supervisi.sql`; kedua tabel sudah termasuk.
 
 ## File privat
 
 - Jangan bagikan `includes/local_config.php`; file ini berisi kredensial database.
 - Jangan menyalin isi `storage/` ke repositori. Pertahankan `storage/.htaccess`; salin media atau dokumen privat hanya jika memang perlu dipindahkan secara aman.
 - `includes/` dan `database/` dilindungi dari akses web langsung oleh `.htaccess`.
+
+## Backup dan pemulihan manual
+
+Admin dapat membuka **Backup Data** untuk mengunduh arsip `.tar.gz` yang berisi `database.sql`, manifest, dan seluruh berkas di `storage/`. File konfigurasi `includes/local_config.php` tidak disertakan. Server memerlukan ekstensi PHP Phar dan zlib serta ruang temporary yang cukup untuk membuat arsip. Arsip sementara dibuat di direktori temporary server lalu dihapus setelah dikirim; fitur ini tidak menyimpan salinan backup di web server.
+
+Backup berisi data pribadi dan hash kata sandi. Simpan arsip di media privat yang aksesnya dibatasi, idealnya di lokasi terpisah dari server. Jangan meletakkannya di `public_html`, repositori, atau folder yang dapat diakses melalui web. Buat backup berkala dan sesekali uji pemulihannya pada lingkungan terpisah.
+
+Untuk pemulihan:
+
+1. Siapkan database MySQL/MariaDB kosong dengan charset `utf8mb4`. Jangan impor dump ke database aktif atau database yang sudah berisi tabel aplikasi.
+2. Ekstrak arsip `.tar.gz`. Impor `database.sql` ke database kosong melalui phpMyAdmin atau klien MySQL.
+3. Salin folder `storage/` dari arsip ke direktori aplikasi yang sesuai. Pertahankan `storage/.htaccess` dan pastikan web server memiliki izin baca/tulis yang diperlukan.
+4. Konfigurasikan ulang `includes/local_config.php` agar menunjuk ke database tujuan. File tersebut tidak terdapat di dalam backup demi menjaga kredensial.
+5. Gunakan versi kode yang sesuai dengan skema dalam backup. Jika backup berasal dari versi lama, tinjau dan jalankan migrasi yang memang belum tercakup setelah pemulihan.
+6. Masuk ke aplikasi dan periksa data serta berkas media/dokumen sebelum mengalihkan pengguna ke lingkungan hasil pemulihan.
+
+Fitur ini hanya membuat backup dan mencatat pembuatannya di Riwayat Aktivitas. Pemulihan dilakukan manual; tidak tersedia tombol web yang dapat menimpa database atau berkas.

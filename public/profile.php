@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 $currentUser = app_require_roles(['admin', 'supervisor', 'teacher']);
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/notifications.php';
 require_once __DIR__ . '/../includes/teacher_profile.php';
 
 $isTeacher = $currentUser['role'] === 'teacher';
@@ -67,6 +68,7 @@ $escape = static function ($value): string {
                 <p><?= $currentUser['role'] === 'admin' ? 'Administrasi Sistem' : ($isTeacher ? 'Portal Guru' : 'Sistem Informasi Supervisi Pendidikan') ?></p>
             </div>
             <ul class="menu-list">
+                <?= app_notification_navigation_item($pdo, $currentUser) ?>
                 <?php if ($currentUser['role'] === 'admin'): ?>
                     <li><a href="admin/dashboard.php"><i class="fas fa-gauge"></i>Dashboard Admin</a></li>
                     <li><a href="admin/users.php"><i class="fas fa-users-gear"></i>Kelola Pengguna</a></li>

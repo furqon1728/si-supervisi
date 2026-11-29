@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/audit_log.php';
 
 header('Cache-Control: no-store, private');
 header('X-Content-Type-Options: nosniff');
@@ -77,6 +78,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$setupComplete) {
                         $setupComplete = true;
                         http_response_code(409);
                     } else {
+                        $pdo->beginTransaction();
                         $createAdmin = $pdo->prepare(
                             'INSERT INTO users (name, username, password_hash, role)
                              VALUES (:name, :username, :password_hash, \'admin\')'
@@ -86,11 +88,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !$setupComplete) {
                             'username' => $username,
                             'password_hash' => password_hash($password, PASSWORD_DEFAULT),
                         ]);
+                        $adminId = (int) $pdo->lastInsertId();
+                        app_write_audit_log(
+                            $pdo,
+                            [
+                                'id' => $adminId,
+                                'name' => $name,
+                                'username' => $username,
+                                'role' => 'admin',
+                            ],
+                            'account.created',
+                            'user',
+                            $adminId,
+                            'Akun ' . $username . ' dibuat sebagai admin pertama.'
+                        );
+                        $pdo->commit();
                         $_SESSION['login_success'] = 'Akun admin berhasil dibuat. Silakan masuk dengan akun baru.';
                         header('Location: login.php');
                         exit;
                     }
                 } catch (PDOException $exception) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
                     error_log($exception->getMessage());
                     http_response_code(500);
                     $error = 'Akun admin gagal dibuat karena terjadi kesalahan database. Periksa log server.';

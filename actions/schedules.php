@@ -2,6 +2,8 @@
 require_once __DIR__ . '/../includes/auth.php';
 $currentUser = app_require_auth();
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/audit_log.php';
+require_once __DIR__ . '/../includes/notifications.php';
 require_once __DIR__ . '/../includes/schedules.php';
 require_once __DIR__ . '/../includes/teacher_profile.php';
 
@@ -101,6 +103,7 @@ if ($action === 'update_identity') {
         $identityFlash('danger', $identity['error'], (int) $scheduleId);
     }
 
+    $pdo->beginTransaction();
     $scheduleStatement = $pdo->prepare(
         "UPDATE schedules
          SET class_name = :class_name, academic_year = :academic_year, semester = :semester
@@ -128,10 +131,21 @@ if ($action === 'update_identity') {
             'reviewed_by_user_id' => $currentUser['id'],
         ]);
         if ((int) $existsStatement->fetchColumn() === 0) {
+            $pdo->rollBack();
             http_response_code(404);
             exit('Jadwal tidak ditemukan atau bukan tanggung jawab Anda.');
         }
+    } else {
+        app_write_audit_log(
+            $pdo,
+            $currentUser,
+            'schedule.identity_updated',
+            'schedule',
+            (int) $scheduleId,
+            'Identitas jadwal supervisi diperbarui.'
+        );
     }
+    $pdo->commit();
     $identityFlash('success', 'Identitas supervisi berhasil disimpan.', (int) $scheduleId);
 }
 
@@ -205,6 +219,24 @@ if (in_array($action, ['create_request', 'create_direct'], true)) {
                     'scheduled_at' => $scheduledAt,
                     'duration_minutes' => $durationMinutes,
                 ]);
+                $scheduleId = (int) $pdo->lastInsertId();
+                app_write_audit_log(
+                    $pdo,
+                    $currentUser,
+                    'schedule.requested',
+                    'schedule',
+                    $scheduleId,
+                    'Guru mengajukan jadwal supervisi.'
+                );
+                app_notify_active_supervisors(
+                    $pdo,
+                    'schedule.requested',
+                    'Pengajuan jadwal baru',
+                    'Pengajuan jadwal dari ' . $currentUser['name'] . ' menunggu tinjauan.',
+                    'schedules.php#schedule-' . $scheduleId,
+                    'schedule',
+                    $scheduleId
+                );
                 $pdo->commit();
             }
         } finally {
@@ -222,9 +254,10 @@ if (in_array($action, ['create_request', 'create_direct'], true)) {
     if ($teacherId === false || $teacherId === null) {
         $flash('danger', 'Pilih data guru yang valid.');
     }
-    $teacherStatement = $pdo->prepare('SELECT id FROM teachers WHERE id = :id LIMIT 1');
+    $teacherStatement = $pdo->prepare('SELECT id, user_id FROM teachers WHERE id = :id LIMIT 1');
     $teacherStatement->execute(['id' => $teacherId]);
-    if ($teacherStatement->fetchColumn() === false) {
+    $teacher = $teacherStatement->fetch(PDO::FETCH_ASSOC);
+    if ($teacher === false) {
         $flash('danger', 'Data guru tidak ditemukan.');
     }
 
@@ -261,6 +294,27 @@ if (in_array($action, ['create_request', 'create_direct'], true)) {
                 'duration_minutes' => $durationMinutes,
                 'reviewed_by_user_id' => $currentUser['id'],
             ]);
+            $scheduleId = (int) $pdo->lastInsertId();
+            app_write_audit_log(
+                $pdo,
+                $currentUser,
+                'schedule.created',
+                'schedule',
+                $scheduleId,
+                'Supervisor membuat jadwal supervisi yang disetujui.'
+            );
+            if ($teacher['user_id'] !== null) {
+                app_create_notification(
+                    $pdo,
+                    (int) $teacher['user_id'],
+                    'schedule.created',
+                    'Jadwal supervisi dibuat',
+                    'Supervisor membuat jadwal supervisi yang telah disetujui.',
+                    'schedules.php#schedule-' . $scheduleId,
+                    'schedule',
+                    $scheduleId
+                );
+            }
             $pdo->commit();
         }
     } finally {
@@ -314,9 +368,10 @@ if (in_array($action, ['approve', 'reject'], true)) {
             $lockSupervisor = $pdo->prepare('SELECT id FROM users WHERE id = :id FOR UPDATE');
             $lockSupervisor->execute(['id' => $currentUser['id']]);
             $lockedScheduleStatement = $pdo->prepare(
-                'SELECT teacher_id, scheduled_at, duration_minutes
-                 FROM schedules
-                 WHERE id = :id AND status = \'pending\'
+                'SELECT s.teacher_id, s.scheduled_at, s.duration_minutes, t.user_id AS teacher_user_id
+                 FROM schedules s
+                 JOIN teachers t ON t.id = s.teacher_id
+                 WHERE s.id = :id AND s.status = \'pending\'
                  FOR UPDATE'
             );
             $lockedScheduleStatement->execute(['id' => $scheduleId]);
@@ -353,6 +408,26 @@ if (in_array($action, ['approve', 'reject'], true)) {
                         'review_notes' => $reviewNotes,
                         'id' => $scheduleId,
                     ]);
+                    app_write_audit_log(
+                        $pdo,
+                        $currentUser,
+                        'schedule.approved',
+                        'schedule',
+                        (int) $scheduleId,
+                        'Pengajuan jadwal disetujui.'
+                    );
+                    if ($pendingSchedule['teacher_user_id'] !== null) {
+                        app_create_notification(
+                            $pdo,
+                            (int) $pendingSchedule['teacher_user_id'],
+                            'schedule.approved',
+                            'Pengajuan jadwal disetujui',
+                            'Pengajuan jadwal supervisi Anda telah disetujui.',
+                            'schedules.php#schedule-' . $scheduleId,
+                            'schedule',
+                            (int) $scheduleId
+                        );
+                    }
                     $pdo->commit();
                 }
             }
@@ -371,6 +446,21 @@ if (in_array($action, ['approve', 'reject'], true)) {
             $flash('warning', $message);
         }
     } else {
+        $pdo->beginTransaction();
+        $pendingStatement = $pdo->prepare(
+            'SELECT t.user_id
+             FROM schedules s
+             JOIN teachers t ON t.id = s.teacher_id
+             WHERE s.id = :id AND s.status = \'pending\'
+             LIMIT 1
+             FOR UPDATE'
+        );
+        $pendingStatement->execute(['id' => $scheduleId]);
+        $teacherUserId = $pendingStatement->fetchColumn();
+        if ($teacherUserId === false) {
+            $pdo->rollBack();
+            $flash('warning', 'Pengajuan tidak ditemukan atau sudah ditinjau sebelumnya.');
+        }
         $statement = $pdo->prepare(
             'UPDATE schedules
              SET status = \'rejected\',
@@ -385,8 +475,30 @@ if (in_array($action, ['approve', 'reject'], true)) {
             'id' => $scheduleId,
         ]);
         if ($statement->rowCount() !== 1) {
+            $pdo->rollBack();
             $flash('warning', 'Pengajuan tidak ditemukan atau sudah ditinjau sebelumnya.');
         }
+        app_write_audit_log(
+            $pdo,
+            $currentUser,
+            'schedule.rejected',
+            'schedule',
+            (int) $scheduleId,
+            'Pengajuan jadwal ditolak.'
+        );
+        if ($teacherUserId !== null) {
+            app_create_notification(
+                $pdo,
+                (int) $teacherUserId,
+                'schedule.rejected',
+                'Pengajuan jadwal ditolak',
+                'Pengajuan jadwal supervisi Anda ditolak. Lihat catatan tinjauan pada jadwal.',
+                'schedules.php#schedule-' . $scheduleId,
+                'schedule',
+                (int) $scheduleId
+            );
+        }
+        $pdo->commit();
     }
     $flash('success', $action === 'approve' ? 'Pengajuan jadwal disetujui.' : 'Pengajuan jadwal ditolak.');
 }

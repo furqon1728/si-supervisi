@@ -237,6 +237,10 @@ body{
     box-shadow:var(--app-shadow);
 }
 
+.search-results{
+    transition:opacity .16s ease;
+}
+
 .progress-circle{
     width:160px;
     height:160px;
@@ -711,7 +715,8 @@ body{
     .score-option-label,
     .score-option-number,
     .score-option-check,
-    .observation-score-progress .progress-bar{
+    .observation-score-progress .progress-bar,
+    .search-results{
         transition:none;
     }
 

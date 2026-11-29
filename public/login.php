@@ -1,6 +1,7 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/audit_log.php';
 
 $userCount = (int) $pdo->query('SELECT COUNT(*) FROM users')->fetchColumn();
 if ($userCount === 0) {
@@ -61,6 +62,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!in_array($user['role'], ['admin', 'supervisor', 'teacher'], true)) {
                 $error = 'Role akun tidak dikenal. Silakan hubungi administrator.';
             } else {
+                app_write_audit_log(
+                    $pdo,
+                    $user,
+                    'auth.login',
+                    'session',
+                    null,
+                    'Pengguna berhasil masuk.'
+                );
                 app_login_user($user);
                 $destinations = [
                     'admin' => 'admin/dashboard.php',
