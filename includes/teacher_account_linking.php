@@ -2,20 +2,7 @@
 
 require_once __DIR__ . '/audit_log.php';
 require_once __DIR__ . '/supervisor_assignments.php';
-
-function app_teacher_account_link_text_length(string $value): int
-{
-    return function_exists('mb_strlen')
-        ? mb_strlen($value, 'UTF-8')
-        : strlen($value);
-}
-
-function app_teacher_account_link_lowercase(string $value): string
-{
-    return function_exists('mb_strtolower') && preg_match('//u', $value) === 1
-        ? mb_strtolower($value, 'UTF-8')
-        : strtolower($value);
-}
+require_once __DIR__ . '/teacher_identity.php';
 
 function app_parse_teacher_account_link_csv(PDO $pdo, string $filePath, int $supervisorUserId): array
 {
@@ -55,36 +42,55 @@ function app_parse_teacher_account_link_csv(PDO $pdo, string $filePath, int $sup
 
         $columnMap = [];
         $headerErrors = [];
+        $legacyNipHeader = false;
         foreach ($header as $index => $headerValue) {
             if (!is_string($headerValue) || preg_match('//u', $headerValue) !== 1) {
                 $headerErrors[] = ['row' => 1, 'message' => 'Header harus menggunakan teks UTF-8 yang valid.'];
                 break;
             }
             $normalizedHeader = strtolower(trim($headerValue));
-            if (!in_array($normalizedHeader, ['nip', 'username'], true)) {
-                $headerErrors[] = ['row' => 1, 'message' => 'Kolom tidak dikenal. Gunakan header NIP dan username.'];
+            if ($normalizedHeader === 'nip') {
+                $legacyNipHeader = true;
+            }
+            $headerAliases = [
+                'jenis_identitas' => 'identity_type',
+                'identity_type' => 'identity_type',
+                'nip' => 'employee_number',
+                'nomor_identitas' => 'employee_number',
+                'employee_number' => 'employee_number',
+                'username' => 'username',
+            ];
+            if (!isset($headerAliases[$normalizedHeader])) {
+                $headerErrors[] = ['row' => 1, 'message' => 'Kolom tidak dikenal. Gunakan jenis_identitas, nomor_identitas, dan username.'];
                 continue;
             }
-            if (in_array($normalizedHeader, $columnMap, true)) {
+            $columnName = $headerAliases[$normalizedHeader];
+            if (in_array($columnName, $columnMap, true)) {
                 $headerErrors[] = ['row' => 1, 'message' => 'Header CSV memiliki kolom yang berulang.'];
                 continue;
             }
-            $columnMap[$index] = $normalizedHeader;
+            $columnMap[$index] = $columnName;
         }
-        if (count($header) !== 2 || count($columnMap) !== 2
-            || !in_array('nip', $columnMap, true)
+        $hasIdentityTypeColumn = in_array('identity_type', $columnMap, true);
+        $requiredHeaders = ['employee_number', 'username'];
+        $requiredHeaderCount = count($requiredHeaders) + ($hasIdentityTypeColumn ? 1 : 0);
+        if (count($header) < $requiredHeaderCount
+            || count($header) > $requiredHeaderCount
+            || (!$hasIdentityTypeColumn && !$legacyNipHeader)
+            || !in_array('employee_number', $columnMap, true)
             || !in_array('username', $columnMap, true)
         ) {
-            $headerErrors[] = ['row' => 1, 'message' => 'CSV harus memiliki tepat dua kolom: NIP dan username.'];
+            $headerErrors[] = ['row' => 1, 'message' => 'CSV harus memiliki jenis_identitas, nomor_identitas, dan username. Template lama dengan kolom nip tetap diterima sebagai NIP.'];
         }
         if ($headerErrors !== []) {
             return ['rows' => [], 'errors' => $headerErrors];
         }
 
         $teacherStatement = $pdo->prepare(
-            'SELECT id, name, employee_number, user_id
+            'SELECT id, name, identity_type, employee_number, user_id
              FROM teachers
-             WHERE employee_number = :employee_number
+             WHERE identity_type = :identity_type
+               AND employee_number = :employee_number
                AND ' . app_supervisor_teacher_scope_sql('teachers', 'assignment_supervisor_id') . '
              LIMIT 1'
         );
@@ -99,7 +105,7 @@ function app_parse_teacher_account_link_csv(PDO $pdo, string $filePath, int $sup
         );
         $rows = [];
         $errors = [];
-        $seenEmployeeNumbers = [];
+        $seenIdentityNumbers = [];
         $seenUsernames = [];
         $seenTeacherIds = [];
         $seenAccountIds = [];
@@ -129,7 +135,11 @@ function app_parse_teacher_account_link_csv(PDO $pdo, string $filePath, int $sup
                 continue;
             }
 
-            $row = ['nip' => '', 'username' => ''];
+            $row = [
+                'identity_type' => $hasIdentityTypeColumn ? '' : 'nip',
+                'employee_number' => '',
+                'username' => '',
+            ];
             foreach ($columnMap as $index => $columnName) {
                 $row[$columnName] = $values[$index] ?? '';
             }
@@ -140,20 +150,29 @@ function app_parse_teacher_account_link_csv(PDO $pdo, string $filePath, int $sup
                     break;
                 }
             }
-            if ($row['nip'] === '' || app_teacher_account_link_text_length($row['nip']) > 50) {
-                $rowErrors[] = 'NIP wajib diisi dan maksimal 50 karakter.';
+            $identityType = app_normalize_teacher_identity_type($row['identity_type']);
+            if ($identityType === null) {
+                $rowErrors[] = 'Jenis identitas harus NIP, NUPTK, atau lainnya.';
+            } else {
+                $row['identity_type'] = $identityType;
+                $identityError = app_validate_teacher_identity($identityType, $row['employee_number']);
+                if ($identityError !== null) {
+                    $rowErrors[] = $identityError;
+                }
             }
             if (!preg_match('/\A[a-zA-Z0-9._-]{3,80}\z/', $row['username'])) {
                 $rowErrors[] = 'Username wajib diisi dengan 3-80 karakter berupa huruf, angka, titik, garis bawah, atau tanda hubung.';
             }
 
-            $employeeNumberKey = app_teacher_account_link_lowercase($row['nip']);
+            $identityNumberKey = $identityType === null
+                ? ''
+                : app_teacher_identity_key($row['employee_number']);
             $usernameKey = strtolower($row['username']);
-            if ($row['nip'] !== '') {
-                if (isset($seenEmployeeNumbers[$employeeNumberKey])) {
-                    $rowErrors[] = 'NIP berulang di dalam file.';
+            if ($row['employee_number'] !== '' && $identityType !== null) {
+                if (isset($seenIdentityNumbers[$identityNumberKey])) {
+                    $rowErrors[] = 'Nomor identitas berulang di dalam file.';
                 } else {
-                    $seenEmployeeNumbers[$employeeNumberKey] = true;
+                    $seenIdentityNumbers[$identityNumberKey] = true;
                 }
             }
             if ($row['username'] !== '') {
@@ -166,12 +185,13 @@ function app_parse_teacher_account_link_csv(PDO $pdo, string $filePath, int $sup
 
             if ($rowErrors === []) {
                 $teacherStatement->execute([
-                    'employee_number' => $row['nip'],
+                    'identity_type' => $identityType,
+                    'employee_number' => $row['employee_number'],
                     'assignment_supervisor_id' => $supervisorUserId,
                 ]);
                 $teacher = $teacherStatement->fetch(PDO::FETCH_ASSOC);
                 if ($teacher === false) {
-                    $rowErrors[] = 'NIP tidak cocok dengan profil guru yang terdaftar.';
+                    $rowErrors[] = 'Jenis dan nomor identitas tidak cocok dengan profil Guru yang terdaftar.';
                 } elseif ($teacher['user_id'] !== null) {
                     $rowErrors[] = 'Profil guru ini sudah memiliki akun portal.';
                 }
@@ -210,6 +230,7 @@ function app_parse_teacher_account_link_csv(PDO $pdo, string $filePath, int $sup
                     'csv_row' => $csvRowNumber,
                     'teacher_id' => (int) $teacher['id'],
                     'teacher_name' => (string) $teacher['name'],
+                    'identity_type' => (string) $teacher['identity_type'],
                     'employee_number' => (string) $teacher['employee_number'],
                     'user_id' => (int) $account['id'],
                     'account_name' => (string) $account['name'],
@@ -246,6 +267,7 @@ function app_commit_teacher_account_links(PDO $pdo, array $rows, array $actor): 
         }
         $teacherId = filter_var($row['teacher_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
         $userId = filter_var($row['user_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        $identityType = app_normalize_teacher_identity_type((string) ($row['identity_type'] ?? ''));
         $employeeNumber = $row['employee_number'] ?? null;
         $username = $row['username'] ?? null;
         if (
@@ -253,9 +275,9 @@ function app_commit_teacher_account_links(PDO $pdo, array $rows, array $actor): 
             || $teacherId === null
             || $userId === false
             || $userId === null
+            || $identityType === null
             || !is_string($employeeNumber)
-            || $employeeNumber === ''
-            || app_teacher_account_link_text_length($employeeNumber) > 50
+            || app_validate_teacher_identity($identityType, (string) $employeeNumber) !== null
             || !is_string($username)
             || !preg_match('/\A[a-zA-Z0-9._-]{3,80}\z/', $username)
         ) {
@@ -275,7 +297,7 @@ function app_commit_teacher_account_links(PDO $pdo, array $rows, array $actor): 
     $pdo->beginTransaction();
     try {
         $teacherLock = $pdo->prepare(
-            'SELECT id, name, employee_number, user_id
+            'SELECT id, name, identity_type, employee_number, user_id
              FROM teachers
              WHERE id = :id
              LIMIT 1
@@ -320,6 +342,7 @@ function app_commit_teacher_account_links(PDO $pdo, array $rows, array $actor): 
                     $teacherId
                 )
                 || $teacher['user_id'] !== null
+                || (string) $teacher['identity_type'] !== (string) ($row['identity_type'] ?? '')
                 || (string) $teacher['employee_number'] !== (string) ($row['employee_number'] ?? '')
                 || $account === false
                 || $account['role'] !== 'teacher'

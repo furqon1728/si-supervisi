@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS teachers (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     user_id BIGINT UNSIGNED NULL,
     name VARCHAR(150) NOT NULL,
+    identity_type ENUM('nip', 'nuptk', 'other') NOT NULL DEFAULT 'other',
     employee_number VARCHAR(50) NULL,
     subject VARCHAR(150) NULL,
     email VARCHAR(254) NULL,

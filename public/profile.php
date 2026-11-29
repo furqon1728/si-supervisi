@@ -10,7 +10,7 @@ $profileStatement = $pdo->prepare(
     'SELECT COALESCE(NULLIF(TRIM(u.email), \'\'), NULLIF(TRIM(t.email), \'\')) AS email,
             COALESCE(NULLIF(TRIM(u.phone), \'\'), NULLIF(TRIM(t.phone), \'\')) AS phone,
             u.photo_path, u.signature_path, u.signature_consent_at,
-            t.id AS teacher_id, t.employee_number, t.subject
+            t.id AS teacher_id, t.identity_type, t.employee_number, t.subject
      FROM users u
      LEFT JOIN teachers t ON t.user_id = u.id
      WHERE u.id = :user_id
@@ -37,6 +37,7 @@ $values = [
     'name' => $oldValues['name'] ?? $currentUser['name'],
     'email' => $oldValues['email'] ?? ($profile['email'] ?? ''),
     'phone' => $oldValues['phone'] ?? ($profile['phone'] ?? ''),
+    'identity_type' => $oldValues['identity_type'] ?? ($profile['identity_type'] ?? ''),
     'employee_number' => $oldValues['employee_number'] ?? ($profile['employee_number'] ?? ''),
     'subject' => $oldValues['subject'] ?? ($profile['subject'] ?? ''),
 ];
@@ -210,8 +211,18 @@ $escape = static function ($value): string {
                                 </div>
                                 <?php if ($isTeacher): ?>
                                     <div class="col-md-6">
-                                        <label class="form-label" for="employee_number">NIP / nomor identitas (wajib)</label>
+                                        <label class="form-label" for="identity_type">Jenis identitas (wajib)</label>
+                                        <select class="form-select" id="identity_type" name="identity_type" required>
+                                            <option value="">Pilih jenis identitas</option>
+                                            <?php foreach (app_teacher_identity_types() as $identityType => $identityLabel): ?>
+                                                <option value="<?= $escape($identityType) ?>" <?= $values['identity_type'] === $identityType ? 'selected' : '' ?>><?= $escape($identityLabel) ?></option>
+                                            <?php endforeach; ?>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label" for="employee_number">Nomor identitas (wajib)</label>
                                         <input class="form-control" id="employee_number" name="employee_number" maxlength="50" value="<?= $escape($values['employee_number']) ?>" required>
+                                        <div class="form-text">NIP harus 18 digit; NUPTK harus 16 digit. Untuk jenis lainnya, isi nomor identitas yang digunakan sekolah.</div>
                                     </div>
                                     <div class="col-md-6">
                                         <label class="form-label" for="subject">Mata pelajaran (wajib)</label>

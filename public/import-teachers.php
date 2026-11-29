@@ -223,8 +223,8 @@ $escape = static function ($value): string {
 
             <section class="panel-card mt-4">
                 <h2 class="h5">1. Siapkan file CSV</h2>
-                <p>Template berisi kolom <code>nama</code>, <code>nip</code>, <code>mata_pelajaran</code>, <code>email</code>, <code>telepon</code>, dan <code>username</code> opsional. Lima kolom lama tetap didukung; urutan kolom boleh diubah dan pemisah koma atau titik koma diterima.</p>
-                <p>Nama wajib diisi. NIP, mata pelajaran, email, dan telepon boleh kosong. Isi <code>username</code> hanya jika akun Guru aktif sudah dibuat dan ingin ditautkan sekarang; kosongkan untuk mengimpor profil saja. NIP duplikat atau username yang tidak cocok akan membatalkan seluruh impor. Simpan file dengan encoding UTF-8.</p>
+                <p>Template berisi kolom <code>nama</code>, <code>jenis_identitas</code>, <code>nomor_identitas</code>, <code>mata_pelajaran</code>, <code>email</code>, <code>telepon</code>, dan <code>username</code> opsional. Urutan kolom boleh diubah dan pemisah koma atau titik koma diterima.</p>
+                <p>Jenis identitas harus NIP (18 digit), NUPTK (16 digit), atau lainnya (maksimal 50 karakter). Nomor identitas wajib diisi dan harus unik di seluruh profil Guru. Kolom <code>username</code> hanya diisi untuk menautkan akun Guru aktif yang sudah dibuat; kosongkan untuk mengimpor profil saja. Template lama dengan kolom <code>nip</code> tetap dianggap NIP dan harus berisi 18 digit. Simpan file dengan encoding UTF-8.</p>
                 <p>Profil hasil impor belum dapat diakses oleh Supervisor sampai Kepala Sekolah menetapkan tepat satu Supervisor untuk Guru tersebut.</p>
                 <a class="btn btn-outline-success mb-3" href="assets/template-guru.csv" download>
                     <i class="fas fa-download me-1" aria-hidden="true"></i>Unduh template CSV
@@ -253,7 +253,8 @@ $escape = static function ($value): string {
                                 <tr>
                                     <th>Baris CSV</th>
                                     <th>Nama</th>
-                                    <th>NIP</th>
+                                    <th>Jenis Identitas</th>
+                                    <th>Nomor Identitas</th>
                                     <th>Mata Pelajaran</th>
                                     <th>Email</th>
                                     <th>Telepon</th>
@@ -266,7 +267,8 @@ $escape = static function ($value): string {
                                     <tr>
                                         <td><?= (int) $row['csv_row'] ?></td>
                                         <td><?= $escape($row['name']) ?></td>
-                                        <td><?= $escape($row['employee_number'] !== '' ? $row['employee_number'] : '-') ?></td>
+                                        <td><?= $escape(app_teacher_identity_types()[$row['identity_type']] ?? $row['identity_type']) ?></td>
+                                        <td><?= $escape($row['employee_number']) ?></td>
                                         <td><?= $escape($row['subject'] !== '' ? $row['subject'] : '-') ?></td>
                                         <td><?= $escape($row['email'] !== '' ? $row['email'] : '-') ?></td>
                                         <td><?= $escape($row['phone'] !== '' ? $row['phone'] : '-') ?></td>

@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../../includes/auth.php';
 $currentUser = app_require_roles(['principal']);
 require_once __DIR__ . '/../../includes/db.php';
+require_once __DIR__ . '/../../includes/teacher_identity.php';
 require_once __DIR__ . '/../../includes/notifications.php';
 
 $flash = $_SESSION['principal_assignment_flash'] ?? null;
@@ -13,13 +14,17 @@ $supervisors = $pdo->query(
      ORDER BY name"
 )->fetchAll(PDO::FETCH_ASSOC);
 $teachers = $pdo->query(
-    'SELECT t.id, t.name, t.employee_number, t.subject
+    "SELECT t.id, t.name, t.identity_type, t.employee_number, t.subject
      FROM teachers t
-     ORDER BY t.name'
+     LEFT JOIN users u ON u.id = t.user_id
+     WHERE t.user_id IS NULL
+        OR (u.role = 'teacher' AND u.is_active = 1)
+     ORDER BY t.name"
 )->fetchAll(PDO::FETCH_ASSOC);
 $assignments = $pdo->query(
     "SELECT sta.id, sta.starts_on, sta.ends_on, t.name AS teacher_name,
-            t.employee_number, su.name AS supervisor_name, su.role AS supervisor_role
+            t.identity_type, t.employee_number,
+            su.name AS supervisor_name, su.role AS supervisor_role
      FROM supervisor_teacher_assignments sta
      JOIN teachers t ON t.id = sta.teacher_id
      JOIN users su ON su.id = sta.supervisor_user_id
@@ -30,7 +35,9 @@ $assignments = $pdo->query(
 $unassignedTeacherCount = (int) $pdo->query(
     "SELECT COUNT(*)
      FROM teachers t
-     WHERE NOT EXISTS (
+     LEFT JOIN users tu ON tu.id = t.user_id
+     WHERE (t.user_id IS NULL OR (tu.role = 'teacher' AND tu.is_active = 1))
+       AND NOT EXISTS (
          SELECT 1
          FROM supervisor_teacher_assignments sta
          JOIN users su ON su.id = sta.supervisor_user_id
@@ -64,6 +71,7 @@ $escape = static function ($value): string {
 $formatDate = static function ($value): string {
     return (new DateTimeImmutable((string) $value))->format('d/m/Y');
 };
+$identityTypes = app_teacher_identity_types();
 ?>
 <!doctype html>
 <html lang="id">
@@ -124,7 +132,13 @@ $formatDate = static function ($value): string {
                 </div>
             <?php endif; ?>
             <?php if ($teachers === [] || $supervisors === []): ?>
-                <div class="alert alert-warning">Supervisor perlu menambahkan profil Guru terlebih dahulu. Anda juga dapat menugaskan akun Kepala Sekolah aktif sebagai penanggung jawab.</div>
+                <div class="alert alert-warning">
+                    <?php if ($teachers === []): ?>
+                        Belum ada profil Guru yang dapat ditugaskan. Profil yang tertaut ke akun Guru nonaktif tidak ditampilkan; aktifkan kembali akunnya jika profil tersebut perlu dipilih.
+                    <?php else: ?>
+                        Belum ada akun Supervisor atau Kepala Sekolah yang aktif untuk menjadi penanggung jawab.
+                    <?php endif; ?>
+                </div>
             <?php else: ?>
                 <section class="dashboard-panel mb-4">
                     <div class="dashboard-panel-heading">
@@ -142,7 +156,7 @@ $formatDate = static function ($value): string {
                                 <select class="form-select" id="teacher_id" name="teacher_id" required>
                                     <option value="">Pilih guru</option>
                                     <?php foreach ($teachers as $teacher): ?>
-                                        <option value="<?= (int) $teacher['id'] ?>"><?= $escape($teacher['name']) ?><?= $teacher['employee_number'] ? ' · ' . $escape($teacher['employee_number']) : '' ?></option>
+                                        <option value="<?= (int) $teacher['id'] ?>"><?= $escape($teacher['name']) ?><?= $teacher['employee_number'] ? ' · ' . $escape($identityTypes[$teacher['identity_type']] ?? $teacher['identity_type']) . ' ' . $escape($teacher['employee_number']) : '' ?></option>
                                     <?php endforeach; ?>
                                 </select>
                             </div>
@@ -174,7 +188,7 @@ $formatDate = static function ($value): string {
                         <tbody>
                         <?php foreach ($assignments as $assignment): ?>
                             <tr>
-                                <td><?= $escape($assignment['teacher_name']) ?><?= $assignment['employee_number'] ? '<br><small class="text-muted">' . $escape($assignment['employee_number']) . '</small>' : '' ?></td>
+                                <td><?= $escape($assignment['teacher_name']) ?><?= $assignment['employee_number'] ? '<br><small class="text-muted">' . $escape($identityTypes[$assignment['identity_type']] ?? $assignment['identity_type']) . ' ' . $escape($assignment['employee_number']) . '</small>' : '' ?></td>
                                 <td>
                                     <?= $escape($assignment['supervisor_name']) ?>
                                     <span class="badge text-bg-light"><?= $assignment['supervisor_role'] === 'principal' ? 'Kepala Sekolah' : 'Supervisor' ?></span>

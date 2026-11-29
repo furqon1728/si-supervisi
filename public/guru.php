@@ -2,6 +2,7 @@
 require_once __DIR__ . '/../includes/auth.php';
 $currentUser = app_require_roles(['supervisor', 'principal']);
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/teacher_identity.php';
 require_once __DIR__ . '/../includes/notifications.php';
 require_once __DIR__ . '/../includes/supervisor_assignments.php';
 
@@ -20,7 +21,7 @@ if ($editId !== null) {
     }
 
     $statement = $pdo->prepare(
-        'SELECT id, user_id, name, employee_number, subject, email, phone
+        'SELECT id, user_id, name, identity_type, employee_number, subject, email, phone
          FROM teachers
          WHERE id = :id
            AND ' . app_supervisor_teacher_scope_sql('teachers', 'edit_supervisor_id') . '
@@ -97,7 +98,7 @@ $totalPages = max(1, (int) ceil($totalTeachers / $pageSize));
 $page = min($page, $totalPages);
 $offset = ($page - 1) * $pageSize;
 $statement = $pdo->prepare(
-    'SELECT t.id, t.name, t.employee_number, t.subject, t.email, t.phone,
+    'SELECT t.id, t.name, t.identity_type, t.employee_number, t.subject, t.email, t.phone,
             u.username AS account_username
      FROM teachers t
      LEFT JOIN users u ON u.id = t.user_id' . $whereSql . '
@@ -113,6 +114,7 @@ $roleLabels = [
     'supervisor' => 'Supervisor',
     'principal' => 'Kepala Sekolah · Supervisor',
 ];
+$identityTypes = app_teacher_identity_types();
 $roleLabel = $roleLabels[$currentUser['role']] ?? 'Pengguna';
 $escape = static function ($value): string {
     return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
@@ -213,8 +215,18 @@ $escape = static function ($value): string {
                                 <input class="form-control" id="name" name="name" maxlength="150" required value="<?= $escape($formValues['name'] ?? '') ?>">
                             </div>
                             <div class="mb-3">
-                                <label class="form-label" for="employee_number">NIP / nomor identitas</label>
-                                <input class="form-control" id="employee_number" name="employee_number" maxlength="50" value="<?= $escape($formValues['employee_number'] ?? '') ?>">
+                                <label class="form-label" for="identity_type">Jenis identitas <span class="text-danger">*</span></label>
+                                <select class="form-select" id="identity_type" name="identity_type" required>
+                                    <option value="">Pilih jenis identitas</option>
+                                    <?php foreach ($identityTypes as $identityType => $identityLabel): ?>
+                                        <option value="<?= $escape($identityType) ?>" <?= ($formValues['identity_type'] ?? '') === $identityType ? 'selected' : '' ?>><?= $escape($identityLabel) ?></option>
+                                    <?php endforeach; ?>
+                                </select>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="employee_number">Nomor identitas <span class="text-danger">*</span></label>
+                                <input class="form-control" id="employee_number" name="employee_number" maxlength="50" value="<?= $escape($formValues['employee_number'] ?? '') ?>" required>
+                                <div class="form-text">NIP harus 18 digit; NUPTK harus 16 digit. Nomor identitas harus unik di seluruh profil Guru.</div>
                             </div>
                             <div class="mb-3">
                                 <label class="form-label" for="subject">Mata pelajaran</label>
@@ -271,8 +283,8 @@ $escape = static function ($value): string {
                                 class="form-control"
                                 type="search"
                                 name="q"
-                                placeholder="Cari nama, NIP, mapel, atau akun"
-                                aria-label="Cari guru berdasarkan nama, NIP, mata pelajaran, kontak, atau akun"
+                                placeholder="Cari nama, nomor identitas, mapel, atau akun"
+                                aria-label="Cari guru berdasarkan nama, nomor identitas, mata pelajaran, kontak, atau akun"
                                 value="<?= $escape($search) ?>"
                                 data-debounce-search
                             >
@@ -285,7 +297,7 @@ $escape = static function ($value): string {
                                     <thead>
                                         <tr>
                                             <th>Nama</th>
-                                            <th>NIP</th>
+                                            <th>Jenis / Nomor Identitas</th>
                                             <th>Mata Pelajaran</th>
                                             <th>Kontak</th>
                                             <th>Akun Portal</th>
@@ -303,7 +315,7 @@ $escape = static function ($value): string {
                                             <?php foreach ($teachers as $teacher): ?>
                                                 <tr>
                                                     <td><?= $escape($teacher['name']) ?></td>
-                                                    <td><?= $escape($teacher['employee_number'] ?? '-') ?></td>
+                                                    <td><?= $escape($identityTypes[$teacher['identity_type']] ?? $teacher['identity_type']) ?> · <?= $escape($teacher['employee_number'] ?? '-') ?></td>
                                                     <td><?= $escape($teacher['subject'] ?? '-') ?></td>
                                                     <td>
                                                         <?= $escape($teacher['email'] ?? '-') ?>

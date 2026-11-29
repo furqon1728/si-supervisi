@@ -3,6 +3,7 @@ require_once __DIR__ . '/../includes/auth.php';
 $currentUser = app_require_roles(['supervisor', 'principal']);
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/audit_log.php';
+require_once __DIR__ . '/../includes/teacher_identity.php';
 require_once __DIR__ . '/../includes/supervisor_assignments.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -19,7 +20,7 @@ if (!app_verify_csrf_token($_POST['csrf_token'] ?? null)) {
 $action = $_POST['action'] ?? '';
 $id = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 $values = [];
-foreach (['name', 'employee_number', 'subject', 'email', 'phone', 'user_id'] as $field) {
+foreach (['name', 'identity_type', 'employee_number', 'subject', 'email', 'phone', 'user_id'] as $field) {
     $value = $_POST[$field] ?? '';
     $values[$field] = is_string($value) ? trim($value) : '';
 }
@@ -56,6 +57,7 @@ if ($action === 'update' && ($id === false || $id === null)) {
 
 $editId = $action === 'update' ? (int) $id : null;
 $name = $values['name'];
+$identityType = app_normalize_teacher_identity_type($values['identity_type']);
 $employeeNumber = $values['employee_number'] !== '' ? $values['employee_number'] : null;
 $subject = $values['subject'] !== '' ? $values['subject'] : null;
 $email = $values['email'] !== '' ? $values['email'] : null;
@@ -68,8 +70,9 @@ $length = static function (string $value): int {
 if ($name === '' || $length($name) > 150) {
     $flash('danger', 'Nama wajib diisi dan maksimal 150 karakter.', $values, $editId);
 }
-if ($employeeNumber !== null && $length($employeeNumber) > 50) {
-    $flash('danger', 'NIP / nomor identitas maksimal 50 karakter.', $values, $editId);
+$identityError = app_validate_teacher_identity($values['identity_type'], $values['employee_number']);
+if ($identityError !== null) {
+    $flash('danger', $identityError, $values, $editId);
 }
 if ($subject !== null && $length($subject) > 150) {
     $flash('danger', 'Mata pelajaran maksimal 150 karakter.', $values, $editId);
@@ -90,28 +93,32 @@ if ($action === 'update' && $values['user_id'] !== '') {
     $accountId = (int) $accountId;
 }
 
-if ($employeeNumber !== null) {
-    if ($editId === null) {
-        $duplicateStatement = $pdo->prepare(
-            'SELECT id FROM teachers WHERE employee_number = :employee_number LIMIT 1'
-        );
-        $duplicateStatement->execute(['employee_number' => $employeeNumber]);
-    } else {
-        $duplicateStatement = $pdo->prepare(
-            'SELECT id
-             FROM teachers
-             WHERE employee_number = :employee_number AND id <> :current_id
-             LIMIT 1'
-        );
-        $duplicateStatement->execute([
-            'employee_number' => $employeeNumber,
-            'current_id' => $editId,
-        ]);
-    }
+if ($editId === null) {
+    $duplicateStatement = $pdo->prepare(
+        'SELECT id
+         FROM teachers
+         WHERE employee_number = :employee_number
+         LIMIT 1'
+    );
+    $duplicateStatement->execute([
+        'employee_number' => $employeeNumber,
+    ]);
+} else {
+    $duplicateStatement = $pdo->prepare(
+        'SELECT id
+         FROM teachers
+         WHERE employee_number = :employee_number
+           AND id <> :current_id
+         LIMIT 1'
+    );
+    $duplicateStatement->execute([
+        'employee_number' => $employeeNumber,
+        'current_id' => $editId,
+    ]);
+}
 
-    if ($duplicateStatement->fetchColumn() !== false) {
-        $flash('danger', 'NIP / nomor identitas tersebut sudah digunakan.', $values, $editId);
-    }
+if ($duplicateStatement->fetchColumn() !== false) {
+    $flash('danger', 'Nomor identitas tersebut sudah digunakan Guru lain.', $values, $editId);
 }
 
 if ($action === 'create') {
@@ -129,11 +136,12 @@ if ($action === 'create') {
         exit('Akun Supervisor tidak aktif.');
     }
     $statement = $pdo->prepare(
-        'INSERT INTO teachers (name, employee_number, subject, email, phone)
-         VALUES (:name, :employee_number, :subject, :email, :phone)'
+        'INSERT INTO teachers (name, identity_type, employee_number, subject, email, phone)
+         VALUES (:name, :identity_type, :employee_number, :subject, :email, :phone)'
     );
     $statement->execute([
         'name' => $name,
+        'identity_type' => $identityType,
         'employee_number' => $employeeNumber,
         'subject' => $subject,
         'email' => $email,
@@ -210,6 +218,7 @@ $statement = $pdo->prepare(
     'UPDATE teachers
      SET user_id = :user_id,
          name = :name,
+         identity_type = :identity_type,
          employee_number = :employee_number,
          subject = :subject,
          email = :email,
@@ -219,6 +228,7 @@ $statement = $pdo->prepare(
 $statement->execute([
     'user_id' => $accountId,
     'name' => $name,
+    'identity_type' => $identityType,
     'employee_number' => $employeeNumber,
     'subject' => $subject,
     'email' => $email,

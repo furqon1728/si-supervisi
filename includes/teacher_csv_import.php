@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/audit_log.php';
+require_once __DIR__ . '/teacher_identity.php';
 
 function app_teacher_csv_text_length(string $value): int
 {
@@ -48,9 +49,11 @@ function app_parse_teacher_csv(PDO $pdo, string $filePath): array
         $headerAliases = [
             'nama' => 'name',
             'name' => 'name',
+            'jenis_identitas' => 'identity_type',
+            'identity_type' => 'identity_type',
             'nip' => 'employee_number',
             'nomor_identitas' => 'employee_number',
-            'nip_nomor_identitas' => 'employee_number',
+            'nomor_id' => 'employee_number',
             'employee_number' => 'employee_number',
             'mata_pelajaran' => 'subject',
             'subject' => 'subject',
@@ -62,6 +65,7 @@ function app_parse_teacher_csv(PDO $pdo, string $filePath): array
         ];
         $columnMap = [];
         $headerErrors = [];
+        $legacyNipHeader = false;
         foreach ($header as $index => $headerValue) {
             if (!is_string($headerValue) || preg_match('//u', $headerValue) !== 1) {
                 $headerErrors[] = ['row' => 1, 'message' => 'Header harus menggunakan teks UTF-8 yang valid.'];
@@ -70,6 +74,9 @@ function app_parse_teacher_csv(PDO $pdo, string $filePath): array
             $normalizedHeader = strtolower(trim($headerValue));
             $normalizedHeader = preg_replace('/[\s\-\/]+/', '_', $normalizedHeader);
             $normalizedHeader = trim((string) $normalizedHeader, '_');
+            if ($normalizedHeader === 'nip') {
+                $legacyNipHeader = true;
+            }
             if (!isset($headerAliases[$normalizedHeader])) {
                 $headerErrors[] = ['row' => 1, 'message' => 'Kolom "' . $normalizedHeader . '" tidak dikenal. Gunakan template CSV.'];
                 continue;
@@ -90,9 +97,14 @@ function app_parse_teacher_csv(PDO $pdo, string $filePath): array
                 break;
             }
         }
+        $hasIdentityTypeColumn = in_array('identity_type', $mappedColumns, true);
+        if (!$hasIdentityTypeColumn && !$legacyNipHeader) {
+            $headerErrors[] = ['row' => 1, 'message' => 'Kolom jenis_identitas wajib diisi. Gunakan template CSV terbaru.'];
+        }
 
-        if (count($header) < count($requiredColumns) || count($header) > count($requiredColumns) + 1) {
-            $headerErrors[] = ['row' => 1, 'message' => 'CSV harus memiliki lima kolom wajib dan maksimal satu kolom username opsional.'];
+        $requiredHeaderCount = count($requiredColumns) + ($hasIdentityTypeColumn ? 1 : 0);
+        if (count($header) < $requiredHeaderCount || count($header) > $requiredHeaderCount + 1) {
+            $headerErrors[] = ['row' => 1, 'message' => 'CSV harus memiliki kolom wajib sesuai template dan maksimal satu kolom username opsional.'];
         }
         if ($headerErrors !== []) {
             return ['rows' => [], 'errors' => $headerErrors];
@@ -100,11 +112,14 @@ function app_parse_teacher_csv(PDO $pdo, string $filePath): array
 
         $rows = [];
         $errors = [];
-        $seenEmployeeNumbers = [];
+        $seenIdentityNumbers = [];
         $seenUsernames = [];
         $seenAccountIds = [];
         $duplicateStatement = $pdo->prepare(
-            'SELECT id FROM teachers WHERE employee_number = :employee_number LIMIT 1'
+            'SELECT id
+             FROM teachers
+             WHERE employee_number = :employee_number
+             LIMIT 1'
         );
         $accountStatement = $pdo->prepare(
             "SELECT id, name, username, role, is_active
@@ -139,6 +154,7 @@ function app_parse_teacher_csv(PDO $pdo, string $filePath): array
 
             $row = [
                 'name' => '',
+                'identity_type' => $hasIdentityTypeColumn ? '' : 'nip',
                 'employee_number' => '',
                 'subject' => '',
                 'email' => '',
@@ -159,8 +175,15 @@ function app_parse_teacher_csv(PDO $pdo, string $filePath): array
             if ($row['name'] === '' || app_teacher_csv_text_length($row['name']) > 150) {
                 $rowErrors[] = 'Nama wajib diisi dan maksimal 150 karakter.';
             }
-            if (app_teacher_csv_text_length($row['employee_number']) > 50) {
-                $rowErrors[] = 'NIP / nomor identitas maksimal 50 karakter.';
+            $identityType = app_normalize_teacher_identity_type($row['identity_type']);
+            if ($identityType === null) {
+                $rowErrors[] = 'Jenis identitas harus NIP, NUPTK, atau lainnya.';
+            } else {
+                $row['identity_type'] = $identityType;
+                $identityError = app_validate_teacher_identity($identityType, $row['employee_number']);
+                if ($identityError !== null) {
+                    $rowErrors[] = $identityError;
+                }
             }
             if (app_teacher_csv_text_length($row['subject']) > 150) {
                 $rowErrors[] = 'Mata pelajaran maksimal 150 karakter.';
@@ -189,17 +212,17 @@ function app_parse_teacher_csv(PDO $pdo, string $filePath): array
                 }
             }
 
-            if ($row['employee_number'] !== '') {
-                $employeeNumberKey = function_exists('mb_strtolower')
-                    ? mb_strtolower($row['employee_number'], 'UTF-8')
-                    : strtolower($row['employee_number']);
-                if (isset($seenEmployeeNumbers[$employeeNumberKey])) {
-                    $rowErrors[] = 'NIP / nomor identitas duplikat di dalam file.';
+            if ($row['employee_number'] !== '' && $identityType !== null) {
+                $identityKey = app_teacher_identity_key($row['employee_number']);
+                if (isset($seenIdentityNumbers[$identityKey])) {
+                    $rowErrors[] = 'Nomor identitas berulang di dalam file.';
                 } else {
-                    $seenEmployeeNumbers[$employeeNumberKey] = true;
-                    $duplicateStatement->execute(['employee_number' => $row['employee_number']]);
+                    $seenIdentityNumbers[$identityKey] = true;
+                    $duplicateStatement->execute([
+                        'employee_number' => $row['employee_number'],
+                    ]);
                     if ($duplicateStatement->fetchColumn() !== false) {
-                        $rowErrors[] = 'NIP / nomor identitas sudah terdaftar.';
+                        $rowErrors[] = 'Nomor identitas tersebut sudah terdaftar.';
                     }
                 }
             }
@@ -254,21 +277,21 @@ function app_commit_teacher_csv_import(PDO $pdo, array $rows, array $actor): arr
     }
 
     $accountIds = [];
-    $employeeNumbers = [];
+    $identityNumbers = [];
     foreach ($rows as $row) {
         if (!is_array($row)) {
             throw new DomainException('Pratinjau impor tidak valid. Unggah kembali file CSV.');
         }
+        $identityType = app_normalize_teacher_identity_type((string) ($row['identity_type'] ?? ''));
         $employeeNumber = trim((string) ($row['employee_number'] ?? ''));
-        if ($employeeNumber !== '') {
-            $employeeNumberKey = function_exists('mb_strtolower')
-                ? mb_strtolower($employeeNumber, 'UTF-8')
-                : strtolower($employeeNumber);
-            if (isset($employeeNumbers[$employeeNumberKey])) {
-                throw new DomainException('NIP berulang di pratinjau impor. Unggah kembali file CSV.');
-            }
-            $employeeNumbers[$employeeNumberKey] = true;
+        if ($identityType === null || app_validate_teacher_identity($identityType, $employeeNumber) !== null) {
+            throw new DomainException('Jenis atau nomor identitas pada pratinjau tidak valid. Unggah CSV kembali.');
         }
+        $identityKey = app_teacher_identity_key($employeeNumber);
+        if (isset($identityNumbers[$identityKey])) {
+            throw new DomainException('Nomor identitas berulang di pratinjau. Unggah CSV kembali.');
+        }
+        $identityNumbers[$identityKey] = true;
 
         $username = trim((string) ($row['username'] ?? ''));
         $rawUserId = $row['user_id'] ?? null;
@@ -301,7 +324,10 @@ function app_commit_teacher_csv_import(PDO $pdo, array $rows, array $actor): arr
             throw new DomainException('Akun Supervisor tidak aktif. Tidak ada profil yang diimpor.');
         }
         $duplicateStatement = $pdo->prepare(
-            'SELECT id FROM teachers WHERE employee_number = :employee_number LIMIT 1 FOR UPDATE'
+            'SELECT id
+             FROM teachers
+             WHERE employee_number = :employee_number
+             LIMIT 1 FOR UPDATE'
         );
         $accountLock = $pdo->prepare(
             "SELECT id, username, name, role, is_active
@@ -314,8 +340,8 @@ function app_commit_teacher_csv_import(PDO $pdo, array $rows, array $actor): arr
             'SELECT id FROM teachers WHERE user_id = :user_id LIMIT 1'
         );
         $insertStatement = $pdo->prepare(
-            'INSERT INTO teachers (user_id, name, employee_number, subject, email, phone)
-             VALUES (:user_id, :name, :employee_number, :subject, :email, :phone)'
+            'INSERT INTO teachers (user_id, name, identity_type, employee_number, subject, email, phone)
+             VALUES (:user_id, :name, :identity_type, :employee_number, :subject, :email, :phone)'
         );
         $renameAccount = $pdo->prepare(
             'UPDATE users
@@ -324,14 +350,15 @@ function app_commit_teacher_csv_import(PDO $pdo, array $rows, array $actor): arr
         );
         $linkedCount = 0;
         foreach ($rows as $row) {
+            $identityType = app_normalize_teacher_identity_type((string) $row['identity_type']);
             $employeeNumber = trim((string) ($row['employee_number'] ?? ''));
-            if ($employeeNumber !== '') {
-                $duplicateStatement->execute(['employee_number' => $employeeNumber]);
-                if ($duplicateStatement->fetchColumn() !== false) {
-                    throw new DomainException(
-                        'Data berubah setelah pratinjau: ada NIP / nomor identitas yang kini sudah terdaftar. Tidak ada profil yang diimpor; unggah CSV kembali.'
-                    );
-                }
+            $duplicateStatement->execute([
+                'employee_number' => $employeeNumber,
+            ]);
+            if ($duplicateStatement->fetchColumn() !== false) {
+                throw new DomainException(
+                    'Data berubah setelah pratinjau: nomor identitas kini sudah terdaftar. Tidak ada profil yang diimpor; unggah CSV kembali.'
+                );
             }
 
             $username = trim((string) ($row['username'] ?? ''));
@@ -362,7 +389,8 @@ function app_commit_teacher_csv_import(PDO $pdo, array $rows, array $actor): arr
             $insertStatement->execute([
                 'user_id' => $userId,
                 'name' => trim((string) $row['name']),
-                'employee_number' => $employeeNumber !== '' ? $employeeNumber : null,
+                'identity_type' => $identityType,
+                'employee_number' => $employeeNumber,
                 'subject' => trim((string) ($row['subject'] ?? '')) !== '' ? trim((string) $row['subject']) : null,
                 'email' => trim((string) ($row['email'] ?? '')) !== '' ? trim((string) $row['email']) : null,
                 'phone' => trim((string) ($row['phone'] ?? '')) !== '' ? trim((string) $row['phone']) : null,

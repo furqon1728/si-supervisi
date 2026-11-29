@@ -191,7 +191,7 @@ $escape = static function ($value): string {
             <div class="topbar">
                 <div>
                     <h1 class="h4 mb-0">Tautkan Akun Guru</h1>
-                    <span class="text-muted">Hubungkan profil guru dan akun portal dengan pemetaan NIP dan username.</span>
+                    <span class="text-muted">Hubungkan profil guru dan akun portal dengan jenis identitas, nomor identitas, dan username.</span>
                 </div>
                 <div class="user-info">
                     <?= app_user_avatar($currentUser) ?>
@@ -217,7 +217,7 @@ $escape = static function ($value): string {
 
             <section class="panel-card mt-4">
                 <h2 class="h5">1. Siapkan pemetaan CSV</h2>
-                <p>Gunakan tepat dua kolom: <code>nip</code> dan <code>username</code>. Setiap baris harus menunjuk satu profil guru dan satu akun Guru yang benar-benar cocok.</p>
+                <p>Gunakan tiga kolom: <code>jenis_identitas</code>, <code>nomor_identitas</code>, dan <code>username</code>. NIP harus 18 digit, NUPTK 16 digit, dan jenis lainnya maksimal 50 karakter. Setiap baris harus menunjuk satu profil Guru dan satu akun yang benar-benar cocok. Template lama dengan kolom <code>nip</code> tetap diterima sebagai NIP 18 digit.</p>
                 <p class="mb-3">Profil harus sudah ditugaskan kepada Supervisor atau Kepala Sekolah yang sedang masuk, belum tertaut ke akun lain, dan akun Guru harus aktif. Jika profil belum ditugaskan, minta Kepala Sekolah menetapkan penanggung jawab terlebih dahulu. Fitur ini tidak membuat akun atau mengubah kata sandi. Saat ditautkan, nama akun disamakan dengan nama profil guru seperti pada penautan manual.</p>
                 <a class="btn btn-outline-success mb-3" href="assets/template-tautkan-akun-guru.csv" download>
                     <i class="fas fa-download me-1" aria-hidden="true"></i>Unduh template CSV
@@ -245,7 +245,8 @@ $escape = static function ($value): string {
                             <thead>
                                 <tr>
                                     <th>Baris CSV</th>
-                                    <th>NIP</th>
+                                    <th>Jenis Identitas</th>
+                                    <th>Nomor Identitas</th>
                                     <th>Profil Guru</th>
                                     <th>Username</th>
                                     <th>Nama Akun Saat Ini</th>
@@ -255,6 +256,7 @@ $escape = static function ($value): string {
                                 <?php foreach ($previewRows as $row): ?>
                                     <tr>
                                         <td><?= (int) $row['csv_row'] ?></td>
+                                        <td><?= $escape(app_teacher_identity_types()[$row['identity_type']] ?? $row['identity_type']) ?></td>
                                         <td><?= $escape($row['employee_number']) ?></td>
                                         <td><?= $escape($row['teacher_name']) ?></td>
                                         <td><?= $escape($row['username']) ?></td>

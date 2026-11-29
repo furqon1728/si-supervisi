@@ -1,12 +1,14 @@
 <?php
 
+require_once __DIR__ . '/teacher_identity.php';
+
 function app_get_teacher_profile_status(PDO $pdo, int $userId): array
 {
     $statement = $pdo->prepare(
         'SELECT u.name,
                 COALESCE(NULLIF(TRIM(u.email), \'\'), NULLIF(TRIM(t.email), \'\')) AS email,
                 COALESCE(NULLIF(TRIM(u.phone), \'\'), NULLIF(TRIM(t.phone), \'\')) AS phone,
-                t.employee_number, t.subject,
+                t.identity_type, t.employee_number, t.subject,
                 u.signature_path, u.signature_consent_at
          FROM users u
          LEFT JOIN teachers t ON t.user_id = u.id
@@ -20,7 +22,8 @@ function app_get_teacher_profile_status(PDO $pdo, int $userId): array
         'name' => 'Nama lengkap',
         'email' => 'Email',
         'phone' => 'Nomor telepon',
-        'employee_number' => 'NIP / nomor identitas',
+        'identity_type' => 'Jenis identitas',
+        'employee_number' => 'Nomor identitas',
         'subject' => 'Mata pelajaran',
     ];
     $missingFields = [];

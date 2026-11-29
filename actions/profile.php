@@ -3,6 +3,7 @@ require_once __DIR__ . '/../includes/auth.php';
 $currentUser = app_require_roles(['admin', 'principal', 'supervisor', 'teacher']);
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/audit_log.php';
+require_once __DIR__ . '/../includes/teacher_identity.php';
 require_once __DIR__ . '/../includes/user_media.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
@@ -18,7 +19,7 @@ if (!app_verify_csrf_token($_POST['csrf_token'] ?? null)) {
 
 $isTeacher = $currentUser['role'] === 'teacher';
 $values = [];
-foreach (['name', 'email', 'phone', 'employee_number', 'subject'] as $field) {
+foreach (['name', 'email', 'phone', 'identity_type', 'employee_number', 'subject'] as $field) {
     $value = $_POST[$field] ?? '';
     if (!is_string($value)) {
         $_SESSION['profile_flash'] = [
@@ -34,6 +35,9 @@ foreach (['name', 'email', 'phone', 'employee_number', 'subject'] as $field) {
 $textLength = static function (string $value): int {
     return function_exists('mb_strlen') ? mb_strlen($value, 'UTF-8') : strlen($value);
 };
+$identityError = $isTeacher
+    ? app_validate_teacher_identity($values['identity_type'], $values['employee_number'])
+    : null;
 $error = '';
 if ($values['name'] === '' || $textLength($values['name']) > 150) {
     $error = 'Nama wajib diisi dan maksimal 150 karakter.';
@@ -41,16 +45,14 @@ if ($values['name'] === '' || $textLength($values['name']) > 150) {
     $error = 'Email wajib diisi untuk melengkapi profil guru.';
 } elseif ($isTeacher && $values['phone'] === '') {
     $error = 'Nomor telepon wajib diisi untuk melengkapi profil guru.';
-} elseif ($isTeacher && $values['employee_number'] === '') {
-    $error = 'NIP / nomor identitas wajib diisi untuk melengkapi profil guru.';
+} elseif ($isTeacher && $identityError !== null) {
+    $error = $identityError;
 } elseif ($isTeacher && $values['subject'] === '') {
     $error = 'Mata pelajaran wajib diisi untuk melengkapi profil guru.';
 } elseif ($values['email'] !== '' && ($textLength($values['email']) > 254 || filter_var($values['email'], FILTER_VALIDATE_EMAIL) === false)) {
     $error = 'Alamat email tidak valid atau terlalu panjang.';
 } elseif ($values['phone'] !== '' && $textLength($values['phone']) > 30) {
     $error = 'Nomor telepon maksimal 30 karakter.';
-} elseif ($isTeacher && $textLength($values['employee_number']) > 50) {
-    $error = 'NIP / nomor identitas maksimal 50 karakter.';
 } elseif ($isTeacher && $textLength($values['subject']) > 150) {
     $error = 'Mata pelajaran maksimal 150 karakter.';
 }
@@ -172,43 +174,46 @@ try {
         );
         $teacherStatement->execute(['user_id' => $currentUser['id']]);
         $teacherId = $teacherStatement->fetchColumn();
+        $identityType = app_normalize_teacher_identity_type($values['identity_type']);
         $employeeNumber = $values['employee_number'] !== '' ? $values['employee_number'] : null;
 
-        if ($employeeNumber !== null) {
-            if ($teacherId === false) {
-                $duplicateStatement = $pdo->prepare(
-                    'SELECT id FROM teachers
-                     WHERE employee_number = :employee_number
-                     LIMIT 1
-                     FOR UPDATE'
-                );
-                $duplicateStatement->execute(['employee_number' => $employeeNumber]);
-            } else {
-                $duplicateStatement = $pdo->prepare(
-                    'SELECT id FROM teachers
-                     WHERE employee_number = :employee_number AND id <> :teacher_id
-                     LIMIT 1
-                     FOR UPDATE'
-                );
-                $duplicateStatement->execute([
-                    'employee_number' => $employeeNumber,
-                    'teacher_id' => (int) $teacherId,
-                ]);
-            }
-            if ($duplicateStatement->fetchColumn() !== false) {
-                throw new InvalidArgumentException('NIP / nomor identitas tersebut sudah digunakan oleh guru lain.');
-            }
+        if ($teacherId === false) {
+            $duplicateStatement = $pdo->prepare(
+                'SELECT id FROM teachers
+                 WHERE employee_number = :employee_number
+                 LIMIT 1
+                 FOR UPDATE'
+            );
+            $duplicateStatement->execute([
+                'employee_number' => $employeeNumber,
+            ]);
+        } else {
+            $duplicateStatement = $pdo->prepare(
+                'SELECT id FROM teachers
+                 WHERE employee_number = :employee_number
+                   AND id <> :teacher_id
+                 LIMIT 1
+                 FOR UPDATE'
+            );
+            $duplicateStatement->execute([
+                'employee_number' => $employeeNumber,
+                'teacher_id' => (int) $teacherId,
+            ]);
+        }
+        if ($duplicateStatement->fetchColumn() !== false) {
+            throw new InvalidArgumentException('Nomor identitas tersebut sudah digunakan Guru lain.');
         }
 
         if ($teacherId === false) {
             $saveTeacher = $pdo->prepare(
-                'INSERT INTO teachers (user_id, name, employee_number, subject, email, phone)
-                 VALUES (:user_id, :name, :employee_number, :subject, :email, :phone)'
+                'INSERT INTO teachers (user_id, name, identity_type, employee_number, subject, email, phone)
+                 VALUES (:user_id, :name, :identity_type, :employee_number, :subject, :email, :phone)'
             );
         } else {
             $saveTeacher = $pdo->prepare(
                 'UPDATE teachers
                  SET name = :name,
+                     identity_type = :identity_type,
                      employee_number = :employee_number,
                      subject = :subject,
                      email = :email,
@@ -219,6 +224,7 @@ try {
         }
         $saveTeacher->bindValue(':user_id', (int) $currentUser['id'], PDO::PARAM_INT);
         $saveTeacher->bindValue(':name', $values['name'], PDO::PARAM_STR);
+        $saveTeacher->bindValue(':identity_type', $identityType, PDO::PARAM_STR);
         $saveTeacher->bindValue(':employee_number', $employeeNumber, $employeeNumber === null ? PDO::PARAM_NULL : PDO::PARAM_STR);
         $saveTeacher->bindValue(':subject', $values['subject'] !== '' ? $values['subject'] : null, $values['subject'] === '' ? PDO::PARAM_NULL : PDO::PARAM_STR);
         $saveTeacher->bindValue(':email', $values['email'] !== '' ? $values['email'] : null, $values['email'] === '' ? PDO::PARAM_NULL : PDO::PARAM_STR);
