@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-$currentUser = app_require_roles(['supervisor', 'teacher']);
+$currentUser = app_require_roles(['supervisor', 'principal', 'teacher']);
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/notifications.php';
 

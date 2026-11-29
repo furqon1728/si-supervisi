@@ -5,7 +5,7 @@ function app_supervisor_has_consented_signature(PDO $pdo, int $userId): bool
     $statement = $pdo->prepare(
         'SELECT signature_path, signature_consent_at
          FROM users
-         WHERE id = :user_id AND role = \'supervisor\' AND is_active = 1
+         WHERE id = :user_id AND role IN (\'supervisor\', \'principal\') AND is_active = 1
          LIMIT 1'
     );
     $statement->execute(['user_id' => $userId]);

@@ -60,8 +60,9 @@ function app_create_notification(
     ]);
 }
 
-function app_notify_active_supervisors(
+function app_notify_assigned_supervisors(
     PDO $pdo,
+    int $teacherId,
     string $eventType,
     string $title,
     string $message,
@@ -69,11 +70,8 @@ function app_notify_active_supervisors(
     string $entityType,
     int $entityId
 ): void {
-    $supervisors = $pdo->query(
-        "SELECT id
-         FROM users
-         WHERE role = 'supervisor' AND is_active = 1"
-    )->fetchAll(PDO::FETCH_COLUMN);
+    require_once __DIR__ . '/supervisor_assignments.php';
+    $supervisors = app_get_active_teacher_supervisor_ids($pdo, $teacherId);
 
     foreach ($supervisors as $supervisorId) {
         app_create_notification(
@@ -103,7 +101,7 @@ function app_get_unread_notification_count(PDO $pdo, int $userId): int
 
 function app_notification_navigation_item(PDO $pdo, array $currentUser): string
 {
-    if (!in_array($currentUser['role'] ?? '', ['supervisor', 'teacher'], true)) {
+    if (!app_user_is_supervisory_role($currentUser) && ($currentUser['role'] ?? '') !== 'teacher') {
         return '';
     }
 

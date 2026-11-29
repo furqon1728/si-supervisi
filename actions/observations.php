@@ -1,9 +1,10 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-$currentUser = app_require_roles(['supervisor']);
+$currentUser = app_require_roles(['supervisor', 'principal']);
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/audit_log.php';
 require_once __DIR__ . '/../includes/supervisor_profile.php';
+require_once __DIR__ . '/../includes/supervisor_assignments.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Allow: POST');
@@ -98,17 +99,25 @@ if ($stage !== 'follow_up' && trim($recommendationsValue) !== '') {
 
 $pdo->beginTransaction();
 $scheduleStatement = $pdo->prepare(
-    'SELECT status, reviewed_by_user_id
-     FROM schedules
-     WHERE id = :id
+    'SELECT s.status, s.teacher_id
+     FROM schedules s
+     WHERE s.id = :id
      FOR UPDATE'
 );
 $scheduleStatement->execute(['id' => $scheduleId]);
 $schedule = $scheduleStatement->fetch(PDO::FETCH_ASSOC);
+if ($schedule !== false) {
+    $teacherLock = $pdo->prepare('SELECT id FROM teachers WHERE id = :id FOR UPDATE');
+    $teacherLock->execute(['id' => (int) $schedule['teacher_id']]);
+}
 if (
     $schedule === false
     || !in_array($schedule['status'], ['approved', 'completed'], true)
-    || (int) $schedule['reviewed_by_user_id'] !== (int) $currentUser['id']
+    || !app_supervisor_has_active_teacher_assignment(
+        $pdo,
+        (int) $currentUser['id'],
+        (int) $schedule['teacher_id']
+    )
 ) {
     $fail('Jadwal tidak ditemukan atau belum disetujui untuk observasi.', $scheduleId, $stage, $old);
 }

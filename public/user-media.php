@@ -1,7 +1,8 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-$currentUser = app_require_roles(['admin', 'supervisor', 'teacher']);
+$currentUser = app_require_roles(['admin', 'principal', 'supervisor', 'teacher']);
 require_once __DIR__ . '/../includes/db.php';
+require_once __DIR__ . '/../includes/supervisor_assignments.php';
 
 $userId = filter_var($_GET['user_id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 $type = $_GET['type'] ?? null;
@@ -11,7 +12,7 @@ if ($userId === false || $userId === null || !is_string($type) || !in_array($typ
 }
 
 $statement = $pdo->prepare(
-    'SELECT photo_path, signature_path
+    'SELECT photo_path, signature_path, role
      FROM users
      WHERE id = :id AND is_active = 1
      LIMIT 1'
@@ -24,7 +25,36 @@ if ($userMedia === false) {
 }
 
 $isAuthorized = (int) $currentUser['id'] === (int) $userId
-    || in_array($currentUser['role'], ['admin', 'supervisor'], true);
+    || $currentUser['role'] === 'admin';
+if (!$isAuthorized && app_user_is_supervisory_role($currentUser)) {
+    if ($userMedia['role'] === 'teacher') {
+        $teacherStatement = $pdo->prepare(
+            'SELECT id FROM teachers WHERE user_id = :user_id LIMIT 1'
+        );
+        $teacherStatement->execute(['user_id' => $userId]);
+        $teacherId = $teacherStatement->fetchColumn();
+        $isAuthorized = $teacherId !== false
+            && app_supervisor_has_active_teacher_assignment(
+                $pdo,
+                (int) $currentUser['id'],
+                (int) $teacherId
+            );
+    } elseif (in_array($userMedia['role'], ['supervisor', 'principal'], true) && $type === 'signature') {
+        $reportStatement = $pdo->prepare(
+            "SELECT COUNT(*)
+             FROM schedules s
+             JOIN teachers t ON t.id = s.teacher_id
+             WHERE s.status = 'completed'
+               AND s.reviewed_by_user_id = :reviewer_id
+               AND " . app_supervisor_teacher_scope_sql('t', 'assignment_supervisor_id')
+        );
+        $reportStatement->execute([
+            'reviewer_id' => $userId,
+            'assignment_supervisor_id' => (int) $currentUser['id'],
+        ]);
+        $isAuthorized = (int) $reportStatement->fetchColumn() > 0;
+    }
+}
 if (!$isAuthorized && $currentUser['role'] === 'teacher' && $type === 'signature') {
     $teacherStatement = $pdo->prepare(
         'SELECT id FROM teachers WHERE user_id = :user_id LIMIT 1'

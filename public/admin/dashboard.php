@@ -8,6 +8,7 @@ $summary = $pdo->query(
         COUNT(*) AS total,
         SUM(is_active = 1) AS active,
         SUM(role = 'admin' AND is_active = 1) AS admins,
+        SUM(role = 'principal' AND is_active = 1) AS principals,
         SUM(role = 'supervisor' AND is_active = 1) AS supervisors,
         SUM(role = 'teacher' AND is_active = 1) AS teachers
      FROM users"
@@ -20,6 +21,7 @@ $recentUsers = $pdo->query(
 )->fetchAll(PDO::FETCH_ASSOC);
 $roleLabels = [
     'admin' => 'Administrator',
+    'principal' => 'Kepala Sekolah',
     'supervisor' => 'Supervisor',
     'teacher' => 'Guru',
 ];
@@ -131,9 +133,10 @@ $escape = static function ($value): string {
                     <div>
                         <h2 class="h5 mb-1">Ringkasan Pengguna</h2>
                         <p class="text-muted mb-0">
-                            Administrator aktif: <?= (int) $summary['admins'] ?> ·
-                            Supervisor aktif: <?= (int) $summary['supervisors'] ?> ·
-                            Akun guru aktif: <?= (int) $summary['teachers'] ?>
+                                Administrator aktif: <?= (int) $summary['admins'] ?> ·
+                                Kepala Sekolah aktif: <?= (int) $summary['principals'] ?> ·
+                                Supervisor aktif: <?= (int) $summary['supervisors'] ?> ·
+                                Akun guru aktif: <?= (int) $summary['teachers'] ?>
                         </p>
                     </div>
                     <a class="btn btn-success" href="users.php">Kelola Pengguna</a>

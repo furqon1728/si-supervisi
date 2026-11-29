@@ -1,5 +1,7 @@
 <?php
 
+require_once __DIR__ . '/supervisor_assignments.php';
+
 function app_find_schedule_conflict(
     PDO $pdo,
     int $teacherId,
@@ -42,11 +44,12 @@ function app_find_schedule_conflict(
     $reviewerStatement = $pdo->prepare(
         "SELECT s.id
          FROM schedules s
-         WHERE s.reviewed_by_user_id = :reviewed_by_user_id
+         JOIN teachers t ON t.id = s.teacher_id
+         WHERE " . app_supervisor_teacher_scope_sql('t', 'conflict_supervisor_id') . "
            AND s.status = 'approved'
            $overlapSql"
     );
-    $reviewerStatement->execute($parameters + ['reviewed_by_user_id' => $reviewerUserId]);
+    $reviewerStatement->execute($parameters + ['conflict_supervisor_id' => $reviewerUserId]);
     $reviewerConflictId = $reviewerStatement->fetchColumn();
     if ($reviewerConflictId !== false) {
         return ['resource' => 'supervisor', 'schedule_id' => (int) $reviewerConflictId];
@@ -67,9 +70,9 @@ function app_get_schedule_reminders(
         'window_end' => $windowEnd->format('Y-m-d H:i:s'),
     ];
 
-    if ($currentUser['role'] === 'supervisor') {
-        $scopeSql = 's.reviewed_by_user_id = :user_id';
-        $parameters['user_id'] = (int) $currentUser['id'];
+    if (app_user_is_supervisory_role($currentUser)) {
+        $scopeSql = app_supervisor_teacher_scope_sql('t', 'reminder_supervisor_id');
+        $parameters['reminder_supervisor_id'] = (int) $currentUser['id'];
     } elseif ($currentUser['role'] === 'teacher') {
         $scopeSql = 't.user_id = :user_id';
         $parameters['user_id'] = (int) $currentUser['id'];

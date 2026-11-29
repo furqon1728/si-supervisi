@@ -43,6 +43,11 @@ function app_current_user(): ?array
     return $_SESSION['user'];
 }
 
+function app_user_is_supervisory_role(array $user): bool
+{
+    return in_array($user['role'] ?? '', ['supervisor', 'principal'], true);
+}
+
 function app_public_path(string $path): string
 {
     $scriptName = $_SERVER['SCRIPT_NAME'] ?? '';
@@ -53,6 +58,19 @@ function app_public_path(string $path): string
         : substr($scriptName, 0, $publicPosition + strlen('/public'));
 
     return $publicBase . '/' . ltrim($path, '/');
+}
+
+function app_principal_navigation_items(array $user): string
+{
+    if (($user['role'] ?? '') !== 'principal') {
+        return '';
+    }
+
+    $dashboardPath = htmlspecialchars(app_public_path('principal/dashboard.php'), ENT_QUOTES, 'UTF-8');
+    $assignmentsPath = htmlspecialchars(app_public_path('principal/assignments.php'), ENT_QUOTES, 'UTF-8');
+
+    return '<li><a href="' . $dashboardPath . '"><i class="fas fa-gauge"></i>Ringkasan Kepala Sekolah</a></li>'
+        . '<li><a href="' . $assignmentsPath . '"><i class="fas fa-people-arrows-left-right"></i>Penugasan Supervisor</a></li>';
 }
 
 function app_user_avatar(array $user): string

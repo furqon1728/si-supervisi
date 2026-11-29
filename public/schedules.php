@@ -1,12 +1,13 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-$currentUser = app_require_roles(['supervisor', 'teacher']);
+$currentUser = app_require_roles(['supervisor', 'principal', 'teacher']);
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/notifications.php';
 require_once __DIR__ . '/../includes/schedules.php';
 require_once __DIR__ . '/../includes/teacher_profile.php';
+require_once __DIR__ . '/../includes/supervisor_assignments.php';
 
-$isSupervisor = $currentUser['role'] === 'supervisor';
+$isSupervisor = app_user_is_supervisory_role($currentUser);
 $teacherProfileStatus = $isSupervisor
     ? null
     : app_require_teacher_profile($pdo, $currentUser);
@@ -26,21 +27,26 @@ $flash = $_SESSION['schedule_flash'] ?? null;
 unset($_SESSION['schedule_flash']);
 $teachers = [];
 if ($isSupervisor) {
-    $teachers = $pdo->query(
-        'SELECT id, name, subject
-         FROM teachers
-         ORDER BY name ASC'
-    )->fetchAll(PDO::FETCH_ASSOC);
-    $statement = $pdo->query(
+    $teachersStatement = $pdo->prepare(
+        'SELECT t.id, t.name, t.subject
+         FROM teachers t
+         WHERE ' . app_supervisor_teacher_scope_sql('t', 'teacher_list_supervisor_id') . '
+         ORDER BY t.name ASC'
+    );
+    $teachersStatement->execute(['teacher_list_supervisor_id' => (int) $currentUser['id']]);
+    $teachers = $teachersStatement->fetchAll(PDO::FETCH_ASSOC);
+    $statement = $pdo->prepare(
         'SELECT s.id, s.teacher_id, s.class_name, s.academic_year, s.semester,
             s.scheduled_at, s.duration_minutes, s.status, s.review_notes,
                 t.name AS teacher_name, t.subject
          FROM schedules s
          JOIN teachers t ON t.id = s.teacher_id
+         WHERE ' . app_supervisor_teacher_scope_sql('t', 'schedule_list_supervisor_id') . '
          ORDER BY
             CASE s.status WHEN \'pending\' THEN 0 WHEN \'approved\' THEN 1 ELSE 2 END,
             s.scheduled_at DESC'
     );
+    $statement->execute(['schedule_list_supervisor_id' => (int) $currentUser['id']]);
 } else {
     $statement = $pdo->prepare(
         'SELECT s.id, s.teacher_id, s.class_name, s.academic_year, s.semester,
@@ -90,8 +96,8 @@ $calendarParameters = [
     'calendar_end' => $calendarGridEnd->format('Y-m-d H:i:s'),
 ];
 if ($isSupervisor) {
-    $calendarScopeSql = '(s.status = \'pending\' OR s.reviewed_by_user_id = :reviewed_by_user_id)';
-    $calendarParameters['reviewed_by_user_id'] = (int) $currentUser['id'];
+    $calendarScopeSql = app_supervisor_teacher_scope_sql('t', 'calendar_supervisor_id');
+    $calendarParameters['calendar_supervisor_id'] = (int) $currentUser['id'];
 } else {
     $calendarScopeSql = 's.teacher_id = :teacher_id';
     $calendarParameters['teacher_id'] = (int) $teacherId;
@@ -155,12 +161,15 @@ $pageTitle = $isSupervisor ? 'Jadwal Supervisi' : 'Jadwal Saya';
             </div>
             <ul class="menu-list">
                 <?= app_notification_navigation_item($pdo, $currentUser) ?>
+                <?= app_principal_navigation_items($currentUser) ?>
                 <?php if ($isSupervisor): ?>
                     <li><a href="dashboard.php"><i class="fas fa-home"></i>Dashboard</a></li>
                     <li><a href="guru.php"><i class="fas fa-users"></i>Data Guru</a></li>
                     <li class="active"><a href="schedules.php"><i class="fas fa-calendar-check"></i>Jadwal Supervisi</a></li>
                     <li><a href="observations.php"><i class="fas fa-clipboard-check"></i>Observasi &amp; Penilaian</a></li>
-                    <li><a href="indicators.php"><i class="fas fa-list-check"></i>Indikator Penilaian</a></li>
+                    <?php if ($currentUser['role'] === 'supervisor'): ?>
+                        <li><a href="indicators.php"><i class="fas fa-list-check"></i>Indikator Penilaian</a></li>
+                    <?php endif; ?>
                     <li><a href="reports.php"><i class="fas fa-chart-column"></i>Laporan</a></li>
                     <li><a href="profile.php"><i class="fas fa-id-card"></i>Profil Saya</a></li>
                 <?php else: ?>
@@ -189,7 +198,7 @@ $pageTitle = $isSupervisor ? 'Jadwal Supervisi' : 'Jadwal Saya';
                 </div>
                 <div class="user-info">
                     <?= app_user_avatar($currentUser) ?>
-                    <div><strong><?= $escape($currentUser['name']) ?></strong><br><span><?= $isSupervisor ? 'Supervisor' : 'Guru' ?></span></div>
+                    <div><strong><?= $escape($currentUser['name']) ?></strong><br><span><?= $currentUser['role'] === 'principal' ? 'Kepala Sekolah · Supervisor' : ($isSupervisor ? 'Supervisor' : 'Guru') ?></span></div>
                 </div>
             </div>
 

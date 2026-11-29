@@ -1,17 +1,24 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-$currentUser = app_require_roles(['supervisor']);
+$currentUser = app_require_roles(['supervisor', 'principal']);
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/notifications.php';
 require_once __DIR__ . '/../includes/schedules.php';
+require_once __DIR__ . '/../includes/supervisor_assignments.php';
 $displayName = htmlspecialchars($currentUser['name'], ENT_QUOTES, 'UTF-8');
 $scheduleReminders = app_get_schedule_reminders(
     $pdo,
     $currentUser,
     new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta'))
 );
-$teacherCount = (int) $pdo->query('SELECT COUNT(*) FROM teachers')->fetchColumn();
-$scheduleSummary = $pdo->query(
+$teacherCountStatement = $pdo->prepare(
+    'SELECT COUNT(*)
+     FROM teachers t
+     WHERE ' . app_supervisor_teacher_scope_sql('t', 'dashboard_teacher_id')
+);
+$teacherCountStatement->execute(['dashboard_teacher_id' => (int) $currentUser['id']]);
+$teacherCount = (int) $teacherCountStatement->fetchColumn();
+$scheduleSummaryStatement = $pdo->prepare(
     "SELECT
         COUNT(*) AS total,
         SUM(status = 'completed') AS completed,
@@ -19,8 +26,12 @@ $scheduleSummary = $pdo->query(
         SUM(status = 'approved') AS approved,
         SUM(status = 'rejected') AS rejected,
         SUM(status = 'cancelled') AS cancelled
-     FROM schedules"
-)->fetch(PDO::FETCH_ASSOC);
+     FROM schedules s
+     JOIN teachers t ON t.id = s.teacher_id
+     WHERE " . app_supervisor_teacher_scope_sql('t', 'dashboard_summary_id')
+);
+$scheduleSummaryStatement->execute(['dashboard_summary_id' => (int) $currentUser['id']]);
+$scheduleSummary = $scheduleSummaryStatement->fetch(PDO::FETCH_ASSOC);
 $scheduleSummary = array_map(
     static function ($value): int {
         return (int) ($value ?? 0);
@@ -63,19 +74,23 @@ $statusDonutStyle = $scheduleSummary['total'] > 0
 $dashboardTasksStatement = $pdo->prepare(
     "SELECT
         (SELECT COUNT(*)
-         FROM schedules
-         WHERE status = 'pending') AS pending_schedules,
+         FROM schedules s
+         JOIN teachers t ON t.id = s.teacher_id
+         WHERE s.status = 'pending'
+           AND " . app_supervisor_teacher_scope_sql('t', 'dashboard_pending_id') . ") AS pending_schedules,
         (SELECT COUNT(DISTINCT d.schedule_id)
          FROM supervision_documents d
          JOIN schedules s ON s.id = d.schedule_id
+         JOIN teachers t ON t.id = s.teacher_id
          WHERE d.category = 'lesson_plan'
            AND d.review_status = 'pending'
            AND s.status IN ('approved', 'completed')
-           AND s.reviewed_by_user_id = :document_reviewer_id) AS pending_lesson_plans,
+           AND " . app_supervisor_teacher_scope_sql('t', 'dashboard_documents_id') . ") AS pending_lesson_plans,
         (SELECT COUNT(*)
          FROM schedules s
+         JOIN teachers t ON t.id = s.teacher_id
          WHERE s.status = 'approved'
-           AND s.reviewed_by_user_id = :observation_reviewer_id
+           AND " . app_supervisor_teacher_scope_sql('t', 'dashboard_observations_id') . "
            AND EXISTS (
                SELECT 1
                FROM supervision_documents d
@@ -86,14 +101,16 @@ $dashboardTasksStatement = $pdo->prepare(
            AND (SELECT COUNT(*) FROM observations o WHERE o.schedule_id = s.id) < 3
         ) AS incomplete_observations,
         (SELECT COUNT(*)
-         FROM schedules
-         WHERE status = 'completed'
-           AND reviewed_by_user_id = :report_reviewer_id) AS reports_ready"
+         FROM schedules s
+         JOIN teachers t ON t.id = s.teacher_id
+         WHERE s.status = 'completed'
+           AND " . app_supervisor_teacher_scope_sql('t', 'dashboard_reports_id') . ") AS reports_ready"
 );
 $dashboardTasksStatement->execute([
-    'document_reviewer_id' => $currentUser['id'],
-    'observation_reviewer_id' => $currentUser['id'],
-    'report_reviewer_id' => $currentUser['id'],
+    'dashboard_pending_id' => (int) $currentUser['id'],
+    'dashboard_documents_id' => (int) $currentUser['id'],
+    'dashboard_observations_id' => (int) $currentUser['id'],
+    'dashboard_reports_id' => (int) $currentUser['id'],
 ]);
 $dashboardTasks = array_map(
     static function ($value): int {
@@ -112,12 +129,12 @@ $progressStatement = $pdo->prepare(
        ON d.schedule_id = s.id AND d.category = 'lesson_plan'
      LEFT JOIN observations o ON o.schedule_id = s.id
      WHERE s.status IN ('approved', 'completed')
-       AND s.reviewed_by_user_id = :reviewed_by_user_id
+       AND " . app_supervisor_teacher_scope_sql('t', 'dashboard_progress_id') . "
      GROUP BY s.id, s.scheduled_at, s.status, t.name
      ORDER BY s.scheduled_at DESC, s.id DESC
      LIMIT 5"
 );
-$progressStatement->execute(['reviewed_by_user_id' => $currentUser['id']]);
+$progressStatement->execute(['dashboard_progress_id' => (int) $currentUser['id']]);
 $supervisionProgress = $progressStatement->fetchAll(PDO::FETCH_ASSOC);
 $scheduleStatusLabels = [
     'pending' => 'Menunggu tinjauan',
@@ -141,6 +158,7 @@ $observationStages = [
 $roleLabels = [
     'admin' => 'Administrator',
     'supervisor' => 'Supervisor',
+    'principal' => 'Kepala Sekolah · Supervisor',
     'teacher' => 'Guru',
 ];
 $roleLabel = $roleLabels[$currentUser['role']] ?? 'Pengguna';
@@ -174,6 +192,7 @@ $roleLabel = $roleLabels[$currentUser['role']] ?? 'Pengguna';
 
         <ul class="menu-list">
             <?= app_notification_navigation_item($pdo, $currentUser) ?>
+            <?= app_principal_navigation_items($currentUser) ?>
 
             <li class="active">
                 <a href="dashboard.php">
@@ -203,12 +222,14 @@ $roleLabel = $roleLabels[$currentUser['role']] ?? 'Pengguna';
                 </a>
             </li>
 
-            <li>
-                <a href="indicators.php">
-                    <i class="fas fa-list-check"></i>
-                    Indikator Penilaian
-                </a>
-            </li>
+            <?php if ($currentUser['role'] === 'supervisor'): ?>
+                <li>
+                    <a href="indicators.php">
+                        <i class="fas fa-list-check"></i>
+                        Indikator Penilaian
+                    </a>
+                </li>
+            <?php endif; ?>
 
             <li>
                 <a href="reports.php">

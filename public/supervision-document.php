@@ -1,9 +1,10 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-$currentUser = app_require_roles(['supervisor', 'teacher']);
+$currentUser = app_require_roles(['supervisor', 'principal', 'teacher']);
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/supervision_documents.php';
 require_once __DIR__ . '/../includes/teacher_profile.php';
+require_once __DIR__ . '/../includes/supervisor_assignments.php';
 
 if ($currentUser['role'] === 'teacher') {
     app_require_teacher_profile($pdo, $currentUser);
@@ -17,7 +18,7 @@ if ($documentId === false || $documentId === null) {
 
 $statement = $pdo->prepare(
     "SELECT d.original_name, d.stored_path, d.mime_type, d.file_size,
-            s.reviewed_by_user_id, s.status, t.user_id AS teacher_user_id
+            s.reviewed_by_user_id, s.status, s.teacher_id, t.user_id AS teacher_user_id
      FROM supervision_documents d
      JOIN schedules s ON s.id = d.schedule_id
      JOIN teachers t ON t.id = s.teacher_id
@@ -31,8 +32,12 @@ if ($document === false) {
     exit('Lampiran tidak ditemukan.');
 }
 
-$isAuthorized = ($currentUser['role'] === 'supervisor'
-        && (int) $document['reviewed_by_user_id'] === (int) $currentUser['id'])
+$isAuthorized = (app_user_is_supervisory_role($currentUser)
+        && app_supervisor_has_active_teacher_assignment(
+            $pdo,
+            (int) $currentUser['id'],
+            (int) $document['teacher_id']
+        ))
     || ($currentUser['role'] === 'teacher'
         && (int) $document['teacher_user_id'] === (int) $currentUser['id']);
 if (!$isAuthorized) {

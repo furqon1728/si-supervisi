@@ -19,6 +19,10 @@ if (app_current_user() !== null) {
         header('Location: dashboard.php');
         exit;
     }
+    if ($currentUser['role'] === 'principal') {
+        header('Location: principal/dashboard.php');
+        exit;
+    }
     if ($currentUser['role'] === 'teacher') {
         header('Location: teacher/dashboard.php');
         exit;
@@ -59,7 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $user = $statement->fetch(PDO::FETCH_ASSOC);
 
         if ($user && password_verify($password, $user['password_hash'])) {
-            if (!in_array($user['role'], ['admin', 'supervisor', 'teacher'], true)) {
+            if (!in_array($user['role'], ['admin', 'principal', 'supervisor', 'teacher'], true)) {
                 $error = 'Role akun tidak dikenal. Silakan hubungi administrator.';
             } else {
                 app_write_audit_log(
@@ -73,6 +77,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 app_login_user($user);
                 $destinations = [
                     'admin' => 'admin/dashboard.php',
+                    'principal' => 'principal/dashboard.php',
                     'supervisor' => 'dashboard.php',
                     'teacher' => 'teacher/dashboard.php',
                 ];

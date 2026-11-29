@@ -1,22 +1,23 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-$currentUser = app_require_roles(['supervisor']);
+$currentUser = app_require_roles(['supervisor', 'principal']);
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/notifications.php';
 require_once __DIR__ . '/../includes/supervisor_profile.php';
+require_once __DIR__ . '/../includes/supervisor_assignments.php';
 
 app_require_supervisor_signature($pdo, $currentUser);
 
 $schedulesStatement = $pdo->prepare(
-    "SELECT s.id, s.scheduled_at, s.status, t.name AS teacher_name, t.subject,
+    'SELECT s.id, s.scheduled_at, s.status, t.name AS teacher_name, t.subject,
             (SELECT COUNT(*) FROM observations o WHERE o.schedule_id = s.id) AS stage_count
      FROM schedules s
      JOIN teachers t ON t.id = s.teacher_id
-     WHERE s.status IN ('approved', 'completed')
-       AND s.reviewed_by_user_id = :reviewed_by_user_id
-     ORDER BY s.scheduled_at DESC, s.id DESC"
+     WHERE s.status IN (\'approved\', \'completed\')
+       AND ' . app_supervisor_teacher_scope_sql('t', 'observations_supervisor_id') . '
+     ORDER BY s.scheduled_at DESC, s.id DESC'
 );
-$schedulesStatement->execute(['reviewed_by_user_id' => $currentUser['id']]);
+$schedulesStatement->execute(['observations_supervisor_id' => (int) $currentUser['id']]);
 $schedules = $schedulesStatement->fetchAll(PDO::FETCH_ASSOC);
 $completedStages = [];
 if ($schedules !== []) {
@@ -69,11 +70,14 @@ $stageLabels = [
             </div>
             <ul class="menu-list">
                 <?= app_notification_navigation_item($pdo, $currentUser) ?>
+                <?= app_principal_navigation_items($currentUser) ?>
                 <li><a href="dashboard.php"><i class="fas fa-home"></i>Dashboard</a></li>
                 <li><a href="guru.php"><i class="fas fa-users"></i>Data Guru</a></li>
                 <li><a href="schedules.php"><i class="fas fa-calendar-check"></i>Jadwal Supervisi</a></li>
                 <li class="active"><a href="observations.php"><i class="fas fa-clipboard-check"></i>Observasi &amp; Penilaian</a></li>
-                <li><a href="indicators.php"><i class="fas fa-list-check"></i>Indikator Penilaian</a></li>
+                <?php if ($currentUser['role'] === 'supervisor'): ?>
+                    <li><a href="indicators.php"><i class="fas fa-list-check"></i>Indikator Penilaian</a></li>
+                <?php endif; ?>
                 <li><a href="reports.php"><i class="fas fa-chart-column"></i>Laporan</a></li>
                 <li><a href="profile.php"><i class="fas fa-id-card"></i>Profil Saya</a></li>
                 <li><a href="change-password.php"><i class="fas fa-key"></i>Ubah Kata Sandi</a></li>
@@ -95,7 +99,7 @@ $stageLabels = [
                 </div>
                 <div class="user-info">
                     <?= app_user_avatar($currentUser) ?>
-                    <div><strong><?= $escape($currentUser['name']) ?></strong><br><span>Supervisor</span></div>
+                    <div><strong><?= $escape($currentUser['name']) ?></strong><br><span><?= $currentUser['role'] === 'principal' ? 'Kepala Sekolah · Supervisor' : 'Supervisor' ?></span></div>
                 </div>
             </div>
 

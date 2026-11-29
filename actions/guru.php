@@ -1,8 +1,9 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-$currentUser = app_require_roles(['supervisor']);
+$currentUser = app_require_roles(['supervisor', 'principal']);
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/audit_log.php';
+require_once __DIR__ . '/../includes/supervisor_assignments.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Allow: POST');
@@ -41,6 +42,11 @@ $flash = static function (string $type, string $message, array $old = [], ?int $
 if (!in_array($action, ['create', 'update'], true)) {
     http_response_code(400);
     exit('Aksi tidak valid.');
+}
+
+if ($action === 'create' && $currentUser['role'] !== 'supervisor') {
+    http_response_code(403);
+    exit('Profil Guru baru hanya dapat ditambahkan oleh akun Supervisor.');
 }
 
 if ($action === 'update' && ($id === false || $id === null)) {
@@ -110,6 +116,18 @@ if ($employeeNumber !== null) {
 
 if ($action === 'create') {
     $pdo->beginTransaction();
+    $supervisorLock = $pdo->prepare(
+        "SELECT id
+         FROM users
+         WHERE id = :id AND role = 'supervisor' AND is_active = 1
+         FOR UPDATE"
+    );
+    $supervisorLock->execute(['id' => (int) $currentUser['id']]);
+    if ($supervisorLock->fetchColumn() === false) {
+        $pdo->rollBack();
+        http_response_code(403);
+        exit('Akun Supervisor tidak aktif.');
+    }
     $statement = $pdo->prepare(
         'INSERT INTO teachers (name, employee_number, subject, email, phone)
          VALUES (:name, :employee_number, :subject, :email, :phone)'
@@ -132,12 +150,21 @@ if ($action === 'create') {
     );
     $pdo->commit();
 
-    $flash('success', 'Data guru berhasil ditambahkan.');
+    $flash('success', 'Profil guru berhasil ditambahkan. Kepala Sekolah perlu menetapkan Supervisor sebelum profil ini dapat diakses.');
 }
 
 $pdo->beginTransaction();
-$teacherStatement = $pdo->prepare('SELECT id FROM teachers WHERE id = :id FOR UPDATE');
-$teacherStatement->execute(['id' => $editId]);
+$teacherStatement = $pdo->prepare(
+    'SELECT id
+     FROM teachers
+     WHERE id = :id
+       AND ' . app_supervisor_teacher_scope_sql('teachers', 'edit_supervisor_id') . '
+     FOR UPDATE'
+);
+$teacherStatement->execute([
+    'id' => $editId,
+    'edit_supervisor_id' => (int) $currentUser['id'],
+]);
 if ($teacherStatement->fetchColumn() === false) {
     $pdo->rollBack();
     http_response_code(404);

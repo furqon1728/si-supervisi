@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-$currentUser = app_require_roles(['supervisor']);
+$currentUser = app_require_roles(['supervisor', 'principal']);
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/notifications.php';
 require_once __DIR__ . '/../includes/teacher_account_linking.php';
@@ -71,7 +71,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $errors[] = ['row' => 1, 'message' => 'Pilih file CSV hasil ekspor UTF-8 yang valid.'];
         } else {
             try {
-                $parsed = app_parse_teacher_account_link_csv($pdo, $upload['tmp_name']);
+                $parsed = app_parse_teacher_account_link_csv($pdo, $upload['tmp_name'], (int) $currentUser['id']);
                 $errors = $parsed['errors'];
                 $previewRows = $parsed['rows'];
                 if ($errors === [] && $previewRows !== []) {
@@ -162,13 +162,18 @@ $escape = static function ($value): string {
             </div>
             <ul class="menu-list">
                 <?= app_notification_navigation_item($pdo, $currentUser) ?>
+                <?= app_principal_navigation_items($currentUser) ?>
                 <li><a href="dashboard.php"><i class="fas fa-home"></i>Dashboard</a></li>
                 <li><a href="guru.php"><i class="fas fa-users"></i>Data Guru</a></li>
-                <li><a href="import-teachers.php"><i class="fas fa-file-import"></i>Impor CSV Guru</a></li>
+                <?php if ($currentUser['role'] === 'supervisor'): ?>
+                    <li><a href="import-teachers.php"><i class="fas fa-file-import"></i>Impor CSV Guru</a></li>
+                <?php endif; ?>
                 <li class="active"><a href="link-teacher-accounts.php"><i class="fas fa-link"></i>Tautkan Akun Guru</a></li>
                 <li><a href="schedules.php"><i class="fas fa-calendar-check"></i>Jadwal Supervisi</a></li>
                 <li><a href="observations.php"><i class="fas fa-clipboard-check"></i>Observasi &amp; Penilaian</a></li>
-                <li><a href="indicators.php"><i class="fas fa-list-check"></i>Indikator Penilaian</a></li>
+                <?php if ($currentUser['role'] === 'supervisor'): ?>
+                    <li><a href="indicators.php"><i class="fas fa-list-check"></i>Indikator Penilaian</a></li>
+                <?php endif; ?>
                 <li><a href="reports.php"><i class="fas fa-chart-column"></i>Laporan</a></li>
                 <li><a href="profile.php"><i class="fas fa-id-card"></i>Profil Saya</a></li>
                 <li><a href="change-password.php"><i class="fas fa-key"></i>Ubah Kata Sandi</a></li>
@@ -190,7 +195,7 @@ $escape = static function ($value): string {
                 </div>
                 <div class="user-info">
                     <?= app_user_avatar($currentUser) ?>
-                    <div><strong><?= $escape($currentUser['name']) ?></strong><br><span>Supervisor</span></div>
+                    <div><strong><?= $escape($currentUser['name']) ?></strong><br><span><?= $currentUser['role'] === 'principal' ? 'Kepala Sekolah · Supervisor' : 'Supervisor' ?></span></div>
                 </div>
             </div>
 
@@ -213,7 +218,7 @@ $escape = static function ($value): string {
             <section class="panel-card mt-4">
                 <h2 class="h5">1. Siapkan pemetaan CSV</h2>
                 <p>Gunakan tepat dua kolom: <code>nip</code> dan <code>username</code>. Setiap baris harus menunjuk satu profil guru dan satu akun Guru yang benar-benar cocok.</p>
-                <p class="mb-3">Profil dan akun harus belum tertaut, dan akun harus aktif. Fitur ini tidak membuat akun atau mengubah kata sandi. Saat ditautkan, nama akun disamakan dengan nama profil guru seperti pada penautan manual.</p>
+                <p class="mb-3">Profil harus sudah ditugaskan kepada Supervisor atau Kepala Sekolah yang sedang masuk, belum tertaut ke akun lain, dan akun Guru harus aktif. Jika profil belum ditugaskan, minta Kepala Sekolah menetapkan penanggung jawab terlebih dahulu. Fitur ini tidak membuat akun atau mengubah kata sandi. Saat ditautkan, nama akun disamakan dengan nama profil guru seperti pada penautan manual.</p>
                 <a class="btn btn-outline-success mb-3" href="assets/template-tautkan-akun-guru.csv" download>
                     <i class="fas fa-download me-1" aria-hidden="true"></i>Unduh template CSV
                 </a>

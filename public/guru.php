@@ -1,8 +1,9 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-$currentUser = app_require_roles(['supervisor']);
+$currentUser = app_require_roles(['supervisor', 'principal']);
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/notifications.php';
+require_once __DIR__ . '/../includes/supervisor_assignments.php';
 
 $search = $_GET['q'] ?? '';
 $search = is_string($search) ? trim($search) : '';
@@ -22,9 +23,13 @@ if ($editId !== null) {
         'SELECT id, user_id, name, employee_number, subject, email, phone
          FROM teachers
          WHERE id = :id
+           AND ' . app_supervisor_teacher_scope_sql('teachers', 'edit_supervisor_id') . '
          LIMIT 1'
     );
-    $statement->execute(['id' => $editId]);
+    $statement->execute([
+        'id' => $editId,
+        'edit_supervisor_id' => (int) $currentUser['id'],
+    ]);
     $teacherToEdit = $statement->fetch(PDO::FETCH_ASSOC);
     if ($teacherToEdit === false) {
         http_response_code(404);
@@ -62,25 +67,24 @@ $search = function_exists('mb_substr')
 $pageSize = 25;
 $requestedPage = filter_var($_GET['page'] ?? 1, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 $page = $requestedPage === false ? 1 : $requestedPage;
-$whereSql = $search === ''
-    ? ''
-    : ' WHERE t.name LIKE :name
+$whereSql = ' WHERE ' . app_supervisor_teacher_scope_sql('t');
+$parameters = ['assignment_supervisor_id' => (int) $currentUser['id']];
+if ($search !== '') {
+    $whereSql .= ' AND (t.name LIKE :name
           OR t.employee_number LIKE :employee_number
           OR t.subject LIKE :subject
           OR t.email LIKE :email
           OR t.phone LIKE :phone
-          OR u.username LIKE :username';
-$parameters = [];
-if ($search !== '') {
+          OR u.username LIKE :username)';
     $term = '%' . $search . '%';
-    $parameters = [
+    $parameters = array_merge($parameters, [
         'name' => $term,
         'employee_number' => $term,
         'subject' => $term,
         'email' => $term,
         'phone' => $term,
         'username' => $term,
-    ];
+    ]);
 }
 $countStatement = $pdo->prepare(
     'SELECT COUNT(*)
@@ -107,6 +111,7 @@ $formValues = $flash['old'] ?? $teacherToEdit ?? [];
 $roleLabels = [
     'admin' => 'Administrator',
     'supervisor' => 'Supervisor',
+    'principal' => 'Kepala Sekolah · Supervisor',
 ];
 $roleLabel = $roleLabels[$currentUser['role']] ?? 'Pengguna';
 $escape = static function ($value): string {
@@ -133,13 +138,18 @@ $escape = static function ($value): string {
             </div>
             <ul class="menu-list">
                 <?= app_notification_navigation_item($pdo, $currentUser) ?>
+                <?= app_principal_navigation_items($currentUser) ?>
                 <li><a href="dashboard.php"><i class="fas fa-home"></i>Dashboard</a></li>
                 <li class="active"><a href="guru.php"><i class="fas fa-users"></i>Data Guru</a></li>
-                <li><a href="import-teachers.php"><i class="fas fa-file-import"></i>Impor CSV Guru</a></li>
+                <?php if ($currentUser['role'] === 'supervisor'): ?>
+                    <li><a href="import-teachers.php"><i class="fas fa-file-import"></i>Impor CSV Guru</a></li>
+                <?php endif; ?>
                 <li><a href="link-teacher-accounts.php"><i class="fas fa-link"></i>Tautkan Akun Guru</a></li>
                 <li><a href="schedules.php"><i class="fas fa-calendar-check"></i>Jadwal Supervisi</a></li>
                 <li><a href="observations.php"><i class="fas fa-clipboard-check"></i>Observasi &amp; Penilaian</a></li>
-                <li><a href="indicators.php"><i class="fas fa-list-check"></i>Indikator Penilaian</a></li>
+                <?php if ($currentUser['role'] === 'supervisor'): ?>
+                    <li><a href="indicators.php"><i class="fas fa-list-check"></i>Indikator Penilaian</a></li>
+                <?php endif; ?>
                 <li><a href="reports.php"><i class="fas fa-chart-column"></i>Laporan</a></li>
                 <li><a href="profile.php"><i class="fas fa-id-card"></i>Profil Saya</a></li>
                 <li><a href="change-password.php"><i class="fas fa-key"></i>Ubah Kata Sandi</a></li>
@@ -157,7 +167,7 @@ $escape = static function ($value): string {
             <div class="topbar">
                 <div>
                     <h1 class="h4 mb-0">Data Guru</h1>
-                    <span class="text-muted">Kelola direktori guru dan tautkan akun portal bila tersedia.</span>
+                    <span class="text-muted"><?= $currentUser['role'] === 'principal' ? 'Kelola profil Guru yang ditugaskan kepada Anda.' : 'Kelola direktori guru dan tautkan akun portal bila tersedia.' ?></span>
                 </div>
                 <div class="user-info">
                     <?= app_user_avatar($currentUser) ?>
@@ -176,7 +186,17 @@ $escape = static function ($value): string {
             <?php endif; ?>
 
             <div class="row g-4 mt-1">
-                <section class="col-lg-4">
+                <?php if ($currentUser['role'] === 'principal' && $editingId === null): ?>
+                    <section class="col-lg-4">
+                        <div class="panel-card h-100">
+                            <span class="dashboard-action-icon"><i class="fas fa-user-plus" aria-hidden="true"></i></span>
+                            <h2 class="h5 mb-2">Penambahan profil Guru</h2>
+                            <p class="text-muted">Profil Guru baru ditambahkan atau diimpor oleh Supervisor. Setelah profil tersedia, tetapkan penanggung jawabnya di halaman Penugasan Supervisor.</p>
+                            <a class="btn btn-outline-primary" href="principal/assignments.php">Buka Penugasan Supervisor</a>
+                        </div>
+                    </section>
+                <?php else: ?>
+                    <section class="col-lg-4">
                     <div class="panel-card">
                         <h2 class="h5 mb-3">
                             <?= $editingId !== null ? 'Ubah Data Guru' : 'Tambah Guru' ?>
@@ -236,7 +256,8 @@ $escape = static function ($value): string {
                             <?php endif; ?>
                         </form>
                     </div>
-                </section>
+                    </section>
+                <?php endif; ?>
 
                 <section class="col-lg-8">
                     <div class="panel-card" data-search-panel="teachers">

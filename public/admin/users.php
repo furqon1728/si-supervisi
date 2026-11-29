@@ -12,7 +12,7 @@ $search = function_exists('mb_substr')
     ? mb_substr($search, 0, 100, 'UTF-8')
     : substr($search, 0, 100);
 $roleFilter = $_GET['role'] ?? '';
-$roleFilter = is_string($roleFilter) && in_array($roleFilter, ['admin', 'supervisor', 'teacher'], true)
+$roleFilter = is_string($roleFilter) && in_array($roleFilter, ['admin', 'principal', 'supervisor', 'teacher'], true)
     ? $roleFilter
     : '';
 $pageSize = 25;
@@ -47,6 +47,7 @@ $usersStatement->execute($parameters);
 $users = $usersStatement->fetchAll(PDO::FETCH_ASSOC);
 $roleLabels = [
     'admin' => 'Administrator',
+    'principal' => 'Kepala Sekolah',
     'supervisor' => 'Supervisor',
     'teacher' => 'Guru',
 ];
@@ -136,7 +137,7 @@ $escape = static function ($value): string {
                                         </option>
                                     <?php endforeach; ?>
                                 </select>
-                                <div class="form-text">Supervisor adalah akun untuk petugas supervisi, termasuk pengawas eksternal yang bertugas di sekolah ini. Kepala sekolah diatur terpisah pada Data Sekolah.</div>
+                                <div class="form-text">Kepala Sekolah dapat ditetapkan sebagai penanggung jawab bagi Guru melalui Penugasan Supervisor; akses supervisinya hanya untuk Guru yang ditugaskan. Nama dan tanda tangan pejabat pengesah laporan tetap diatur pada Data Sekolah.</div>
                             </div>
                             <div class="mb-3">
                                 <label class="form-label" for="password">Password awal</label>

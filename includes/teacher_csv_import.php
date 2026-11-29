@@ -290,6 +290,16 @@ function app_commit_teacher_csv_import(PDO $pdo, array $rows, array $actor): arr
 
     $pdo->beginTransaction();
     try {
+        $actorLock = $pdo->prepare(
+            "SELECT id
+             FROM users
+             WHERE id = :id AND role = 'supervisor' AND is_active = 1
+             FOR UPDATE"
+        );
+        $actorLock->execute(['id' => (int) ($actor['id'] ?? 0)]);
+        if ($actorLock->fetchColumn() === false) {
+            throw new DomainException('Akun Supervisor tidak aktif. Tidak ada profil yang diimpor.');
+        }
         $duplicateStatement = $pdo->prepare(
             'SELECT id FROM teachers WHERE employee_number = :employee_number LIMIT 1 FOR UPDATE'
         );
@@ -370,6 +380,7 @@ function app_commit_teacher_csv_import(PDO $pdo, array $rows, array $actor): arr
         if ($linkedCount > 0) {
             $summary .= ' ' . $linkedCount . ' akun Guru ditautkan.';
         }
+        $summary .= ' Menunggu penetapan Supervisor oleh Kepala Sekolah.';
         app_write_audit_log(
             $pdo,
             $actor,

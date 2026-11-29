@@ -1,6 +1,7 @@
 <?php
 
 require_once __DIR__ . '/audit_log.php';
+require_once __DIR__ . '/supervisor_assignments.php';
 
 function app_teacher_account_link_text_length(string $value): int
 {
@@ -16,7 +17,7 @@ function app_teacher_account_link_lowercase(string $value): string
         : strtolower($value);
 }
 
-function app_parse_teacher_account_link_csv(PDO $pdo, string $filePath): array
+function app_parse_teacher_account_link_csv(PDO $pdo, string $filePath, int $supervisorUserId): array
 {
     $fileSize = filesize($filePath);
     if ($fileSize === false || $fileSize < 1 || $fileSize > 2 * 1024 * 1024) {
@@ -84,6 +85,7 @@ function app_parse_teacher_account_link_csv(PDO $pdo, string $filePath): array
             'SELECT id, name, employee_number, user_id
              FROM teachers
              WHERE employee_number = :employee_number
+               AND ' . app_supervisor_teacher_scope_sql('teachers', 'assignment_supervisor_id') . '
              LIMIT 1'
         );
         $accountStatement = $pdo->prepare(
@@ -163,7 +165,10 @@ function app_parse_teacher_account_link_csv(PDO $pdo, string $filePath): array
             }
 
             if ($rowErrors === []) {
-                $teacherStatement->execute(['employee_number' => $row['nip']]);
+                $teacherStatement->execute([
+                    'employee_number' => $row['nip'],
+                    'assignment_supervisor_id' => $supervisorUserId,
+                ]);
                 $teacher = $teacherStatement->fetch(PDO::FETCH_ASSOC);
                 if ($teacher === false) {
                     $rowErrors[] = 'NIP tidak cocok dengan profil guru yang terdaftar.';
@@ -309,6 +314,11 @@ function app_commit_teacher_account_links(PDO $pdo, array $rows, array $actor): 
             $account = $accountLock->fetch(PDO::FETCH_ASSOC);
             if (
                 $teacher === false
+                || !app_supervisor_has_active_teacher_assignment(
+                    $pdo,
+                    (int) $actor['id'],
+                    $teacherId
+                )
                 || $teacher['user_id'] !== null
                 || (string) $teacher['employee_number'] !== (string) ($row['employee_number'] ?? '')
                 || $account === false

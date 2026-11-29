@@ -16,7 +16,7 @@ if (!app_verify_csrf_token($_POST['csrf_token'] ?? null)) {
     exit('Permintaan tidak valid. Muat ulang halaman lalu coba lagi.');
 }
 
-$roles = ['admin', 'supervisor', 'teacher'];
+$roles = ['admin', 'principal', 'supervisor', 'teacher'];
 $action = $_POST['action'] ?? '';
 $userId = filter_var($_POST['id'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
 $flash = static function (string $type, string $message, array $old = [], ?int $editId = null): void {
@@ -156,6 +156,15 @@ if ($action === 'delete') {
         $pdo->rollBack();
         $flash('danger', 'Admin aktif terakhir tidak dapat dihapus.', [], $userId);
     }
+    if ($targetUser['role'] === 'principal' && (int) $targetUser['is_active'] === 1) {
+        $activePrincipals = $pdo->query(
+            "SELECT id FROM users WHERE role = 'principal' AND is_active = 1 FOR UPDATE"
+        )->fetchAll(PDO::FETCH_COLUMN);
+        if (count($activePrincipals) <= 1) {
+            $pdo->rollBack();
+            $flash('danger', 'Kepala Sekolah aktif terakhir tidak dapat dihapus.', [], $userId);
+        }
+    }
 
     $deletionBlockers = app_user_account_deletion_blockers($pdo, $userId);
     if ($deletionBlockers !== []) {
@@ -291,6 +300,36 @@ $willRemainActiveAdmin = $role === 'admin' && $isActive === 1;
 if ($targetIsActiveAdmin && !$willRemainActiveAdmin && count($activeAdmins) <= 1) {
     $pdo->rollBack();
     $flash('danger', 'Tidak dapat menonaktifkan atau mengubah role admin aktif terakhir.', $old, $userId);
+}
+
+if (
+    in_array($targetUser['role'], ['supervisor', 'principal'], true)
+    && ($role !== $targetUser['role'] || $isActive !== 1)
+) {
+    $assignmentStatement = $pdo->prepare(
+        'SELECT COUNT(*)
+         FROM supervisor_teacher_assignments
+         WHERE supervisor_user_id = :supervisor_user_id
+           AND is_active = 1
+           AND (ends_on IS NULL OR ends_on >= CURRENT_DATE())'
+    );
+    $assignmentStatement->execute(['supervisor_user_id' => $userId]);
+    if ((int) $assignmentStatement->fetchColumn() > 0) {
+        $pdo->rollBack();
+        $flash('danger', 'Tutup atau alihkan penugasan aktif sebelum mengubah role atau menonaktifkan akun penanggung jawab supervisi.', $old, $userId);
+    }
+}
+
+$targetIsActivePrincipal = $targetUser['role'] === 'principal' && (int) $targetUser['is_active'] === 1;
+$willRemainActivePrincipal = $role === 'principal' && $isActive === 1;
+if ($targetIsActivePrincipal && !$willRemainActivePrincipal) {
+    $activePrincipals = $pdo->query(
+        "SELECT id FROM users WHERE role = 'principal' AND is_active = 1 FOR UPDATE"
+    )->fetchAll(PDO::FETCH_COLUMN);
+    if (count($activePrincipals) <= 1) {
+        $pdo->rollBack();
+        $flash('danger', 'Tidak dapat menonaktifkan atau mengubah role Kepala Sekolah aktif terakhir.', $old, $userId);
+    }
 }
 
 $statement = $pdo->prepare(

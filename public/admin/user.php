@@ -34,6 +34,14 @@ if ($managedUser['role'] === 'admin' && (int) $managedUser['is_active'] === 1) {
         $deletionBlockers[] = 'akun ini adalah admin aktif terakhir';
     }
 }
+if ($managedUser['role'] === 'principal' && (int) $managedUser['is_active'] === 1) {
+    $activePrincipalCount = (int) $pdo->query(
+        "SELECT COUNT(*) FROM users WHERE role = 'principal' AND is_active = 1"
+    )->fetchColumn();
+    if ($activePrincipalCount <= 1) {
+        $deletionBlockers[] = 'akun ini adalah Kepala Sekolah aktif terakhir';
+    }
+}
 $flash = $_SESSION['admin_flash'] ?? null;
 unset($_SESSION['admin_flash']);
 $escape = static function ($value): string {
@@ -41,6 +49,7 @@ $escape = static function ($value): string {
 };
 $roleLabels = [
     'admin' => 'Administrator',
+    'principal' => 'Kepala Sekolah',
     'supervisor' => 'Supervisor',
     'teacher' => 'Guru',
 ];

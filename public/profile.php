@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-$currentUser = app_require_roles(['admin', 'supervisor', 'teacher']);
+$currentUser = app_require_roles(['admin', 'principal', 'supervisor', 'teacher']);
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/notifications.php';
 require_once __DIR__ . '/../includes/teacher_profile.php';
@@ -42,6 +42,7 @@ $values = [
 ];
 $roleLabels = [
     'admin' => 'Administrator Sistem',
+    'principal' => 'Kepala Sekolah',
     'supervisor' => 'Supervisor',
     'teacher' => 'Guru',
 ];
@@ -73,6 +74,10 @@ $escape = static function ($value): string {
                     <li><a href="admin/dashboard.php"><i class="fas fa-gauge"></i>Dashboard Admin</a></li>
                     <li><a href="admin/users.php"><i class="fas fa-users-gear"></i>Kelola Pengguna</a></li>
                     <li><a href="admin/school-settings.php"><i class="fas fa-school"></i>Data Sekolah</a></li>
+                <?php elseif ($currentUser['role'] === 'principal'): ?>
+                    <li><a href="principal/dashboard.php"><i class="fas fa-gauge"></i>Ringkasan Sekolah</a></li>
+                    <li><a href="principal/assignments.php"><i class="fas fa-people-arrows-left-right"></i>Penugasan Supervisor</a></li>
+                    <li><a href="dashboard.php"><i class="fas fa-clipboard-check"></i>Supervisi Saya</a></li>
                 <?php elseif ($isTeacher): ?>
                     <li><a href="teacher/dashboard.php"><i class="fas fa-home"></i>Dashboard</a></li>
                     <li class="active"><a href="profile.php"><i class="fas fa-id-card"></i>Profil Saya</a></li>
@@ -239,7 +244,7 @@ $escape = static function ($value): string {
                                         </label>
                                     <?php endif; ?>
                                 </div>
-                                <?php if ($currentUser['role'] !== 'admin'): ?>
+                                <?php if (in_array($currentUser['role'], ['supervisor', 'principal', 'teacher'], true)): ?>
                                     <div class="col-12">
                                         <hr>
                                         <h3 class="h6">Tanda Tangan</h3>

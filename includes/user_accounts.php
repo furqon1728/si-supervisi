@@ -11,6 +11,7 @@ function app_user_account_deletion_blockers(PDO $pdo, int $userId): array
                 EXISTS (SELECT 1 FROM supervision_documents WHERE uploaded_by_user_id = :document_uploader_id) AS uploaded_documents,
                 EXISTS (SELECT 1 FROM supervision_documents WHERE reviewed_by_user_id = :document_reviewer_id) AS reviewed_documents,
                 EXISTS (SELECT 1 FROM observations WHERE created_by_user_id = :observation_creator_id) AS created_observations,
+                EXISTS (SELECT 1 FROM supervisor_teacher_assignments WHERE supervisor_user_id = :assignment_supervisor_id) AS has_supervisor_assignments,
                 EXISTS (SELECT 1 FROM audit_logs WHERE actor_user_id = :audit_actor_id) AS has_audit_activity
          FROM users u
          WHERE u.id = :user_id
@@ -23,6 +24,7 @@ function app_user_account_deletion_blockers(PDO $pdo, int $userId): array
         'document_uploader_id' => $userId,
         'document_reviewer_id' => $userId,
         'observation_creator_id' => $userId,
+        'assignment_supervisor_id' => $userId,
         'audit_actor_id' => $userId,
         'user_id' => $userId,
     ]);
@@ -43,6 +45,7 @@ function app_user_account_deletion_blockers(PDO $pdo, int $userId): array
         'uploaded_documents' => 'akun pernah mengunggah dokumen supervisi',
         'reviewed_documents' => 'akun pernah meninjau dokumen supervisi',
         'created_observations' => 'akun pernah mencatat observasi',
+        'has_supervisor_assignments' => 'akun memiliki riwayat penugasan Supervisor–Guru',
         'has_audit_activity' => 'akun memiliki riwayat aktivitas',
     ];
     foreach ($activityChecks as $column => $message) {

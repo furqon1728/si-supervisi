@@ -5,6 +5,7 @@ require_once __DIR__ . '/../includes/db.php';
 $currentUser = app_require_auth();
 $dashboardPaths = [
     'admin' => 'admin/dashboard.php',
+    'principal' => 'principal/dashboard.php',
     'supervisor' => 'dashboard.php',
     'teacher' => 'teacher/dashboard.php',
 ];

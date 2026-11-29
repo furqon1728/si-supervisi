@@ -6,6 +6,7 @@ require_once __DIR__ . '/../includes/audit_log.php';
 require_once __DIR__ . '/../includes/notifications.php';
 require_once __DIR__ . '/../includes/schedules.php';
 require_once __DIR__ . '/../includes/teacher_profile.php';
+require_once __DIR__ . '/../includes/supervisor_assignments.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Allow: POST');
@@ -85,7 +86,7 @@ $parseDateTime = static function ($value): ?string {
 $scheduledAt = $parseDateTime($_POST['scheduled_at'] ?? null);
 
 if ($action === 'update_identity') {
-    if ($currentUser['role'] !== 'supervisor') {
+    if (!app_user_is_supervisory_role($currentUser)) {
         http_response_code(403);
         exit('Hanya supervisor yang dapat mengubah identitas supervisi.');
     }
@@ -104,38 +105,42 @@ if ($action === 'update_identity') {
     }
 
     $pdo->beginTransaction();
+    $scheduleLock = $pdo->prepare(
+        "SELECT s.teacher_id
+         FROM schedules s
+         WHERE s.id = :id AND s.status IN ('approved', 'completed')
+         FOR UPDATE"
+    );
+    $scheduleLock->execute(['id' => $scheduleId]);
+    $scheduleTeacherId = $scheduleLock->fetchColumn();
+    if ($scheduleTeacherId !== false) {
+        $teacherLock = $pdo->prepare('SELECT id FROM teachers WHERE id = :id FOR UPDATE');
+        $teacherLock->execute(['id' => (int) $scheduleTeacherId]);
+    }
+    if (
+        $scheduleTeacherId === false
+        || !app_supervisor_has_active_teacher_assignment(
+            $pdo,
+            (int) $currentUser['id'],
+            (int) $scheduleTeacherId
+        )
+    ) {
+        $pdo->rollBack();
+        http_response_code(404);
+        exit('Jadwal tidak ditemukan atau bukan tanggung jawab Anda.');
+    }
     $scheduleStatement = $pdo->prepare(
         "UPDATE schedules
          SET class_name = :class_name, academic_year = :academic_year, semester = :semester
-         WHERE id = :id
-           AND reviewed_by_user_id = :reviewed_by_user_id
-           AND status IN ('approved', 'completed')"
+         WHERE id = :id AND status IN ('approved', 'completed')"
     );
     $scheduleStatement->execute([
         'class_name' => $identity['class_name'],
         'academic_year' => $identity['academic_year'],
         'semester' => $identity['semester'],
         'id' => $scheduleId,
-        'reviewed_by_user_id' => $currentUser['id'],
     ]);
-    if ($scheduleStatement->rowCount() === 0) {
-        $existsStatement = $pdo->prepare(
-            "SELECT COUNT(*)
-             FROM schedules
-             WHERE id = :id
-               AND reviewed_by_user_id = :reviewed_by_user_id
-               AND status IN ('approved', 'completed')"
-        );
-        $existsStatement->execute([
-            'id' => $scheduleId,
-            'reviewed_by_user_id' => $currentUser['id'],
-        ]);
-        if ((int) $existsStatement->fetchColumn() === 0) {
-            $pdo->rollBack();
-            http_response_code(404);
-            exit('Jadwal tidak ditemukan atau bukan tanggung jawab Anda.');
-        }
-    } else {
+    if ($scheduleStatement->rowCount() > 0) {
         app_write_audit_log(
             $pdo,
             $currentUser,
@@ -151,7 +156,7 @@ if ($action === 'update_identity') {
 
 if (in_array($action, ['create_request', 'create_direct'], true)) {
     if (($action === 'create_request' && $currentUser['role'] !== 'teacher')
-        || ($action === 'create_direct' && $currentUser['role'] !== 'supervisor')) {
+        || ($action === 'create_direct' && !app_user_is_supervisory_role($currentUser))) {
         http_response_code(403);
         exit('Anda tidak memiliki izin untuk membuat jadwal dengan cara ini.');
     }
@@ -192,18 +197,26 @@ if (in_array($action, ['create_request', 'create_direct'], true)) {
         }
 
         $teacherId = (int) $teacherId;
+        if (app_get_active_teacher_supervisor_ids($pdo, $teacherId) === []) {
+            $flash('warning', 'Pengajuan belum dapat dikirim karena Kepala Sekolah belum menetapkan supervisor untuk Anda.');
+        }
         $pdo->beginTransaction();
         $conflict = null;
         try {
             $lockTeacher = $pdo->prepare('SELECT id FROM teachers WHERE id = :id FOR UPDATE');
             $lockTeacher->execute(['id' => $teacherId]);
-            $conflict = app_find_schedule_conflict(
-                $pdo,
-                $teacherId,
-                null,
-                $scheduledStart->format('Y-m-d H:i:s'),
-                $scheduledEnd
-            );
+            if (app_get_active_teacher_supervisor_ids($pdo, $teacherId) === []) {
+                $conflict = ['resource' => 'unassigned'];
+            }
+            if ($conflict === null) {
+                $conflict = app_find_schedule_conflict(
+                    $pdo,
+                    $teacherId,
+                    null,
+                    $scheduledStart->format('Y-m-d H:i:s'),
+                    $scheduledEnd
+                );
+            }
             if ($conflict === null) {
                 $statement = $pdo->prepare(
                     'INSERT INTO schedules
@@ -228,8 +241,9 @@ if (in_array($action, ['create_request', 'create_direct'], true)) {
                     $scheduleId,
                     'Guru mengajukan jadwal supervisi.'
                 );
-                app_notify_active_supervisors(
+                app_notify_assigned_supervisors(
                     $pdo,
+                    $teacherId,
                     'schedule.requested',
                     'Pengajuan jadwal baru',
                     'Pengajuan jadwal dari ' . $currentUser['name'] . ' menunggu tinjauan.',
@@ -245,6 +259,9 @@ if (in_array($action, ['create_request', 'create_direct'], true)) {
             }
         }
         if ($conflict !== null) {
+            if ($conflict['resource'] === 'unassigned') {
+                $flash('warning', 'Pengajuan belum dapat dikirim karena Kepala Sekolah belum menetapkan supervisor untuk Anda.');
+            }
             $flash('warning', 'Jadwal bentrok dengan jadwal lain untuk guru ini. Pilih waktu berbeda.');
         }
         $flash('success', 'Pengajuan jadwal berhasil dikirim dan menunggu tinjauan supervisor.');
@@ -262,6 +279,10 @@ if (in_array($action, ['create_request', 'create_direct'], true)) {
     }
 
     $teacherId = (int) $teacherId;
+    if (!app_supervisor_has_active_teacher_assignment($pdo, (int) $currentUser['id'], $teacherId)) {
+        http_response_code(404);
+        exit('Data guru tidak ditemukan atau bukan tanggung jawab Anda.');
+    }
     $pdo->beginTransaction();
     $conflict = null;
     try {
@@ -269,13 +290,17 @@ if (in_array($action, ['create_request', 'create_direct'], true)) {
         $lockTeacher->execute(['id' => $teacherId]);
         $lockSupervisor = $pdo->prepare('SELECT id FROM users WHERE id = :id FOR UPDATE');
         $lockSupervisor->execute(['id' => $currentUser['id']]);
-        $conflict = app_find_schedule_conflict(
-            $pdo,
-            $teacherId,
-            (int) $currentUser['id'],
-            $scheduledStart->format('Y-m-d H:i:s'),
-            $scheduledEnd
-        );
+        if (!app_supervisor_has_active_teacher_assignment($pdo, (int) $currentUser['id'], $teacherId)) {
+            $conflict = ['resource' => 'unassigned'];
+        } else {
+            $conflict = app_find_schedule_conflict(
+                $pdo,
+                $teacherId,
+                (int) $currentUser['id'],
+                $scheduledStart->format('Y-m-d H:i:s'),
+                $scheduledEnd
+            );
+        }
         if ($conflict === null) {
             $statement = $pdo->prepare(
                 'INSERT INTO schedules
@@ -323,16 +348,18 @@ if (in_array($action, ['create_request', 'create_direct'], true)) {
         }
     }
     if ($conflict !== null) {
-        $message = $conflict['resource'] === 'supervisor'
-            ? 'Waktu tersebut bertabrakan dengan jadwal lain yang ditangani supervisor ini.'
-            : 'Jadwal bentrok dengan jadwal lain untuk guru ini. Pilih waktu berbeda.';
+        $message = $conflict['resource'] === 'unassigned'
+            ? 'Penugasan guru sudah berakhir. Jadwal tidak dapat dibuat.'
+            : ($conflict['resource'] === 'supervisor'
+                ? 'Waktu tersebut bertabrakan dengan jadwal lain yang ditangani supervisor ini.'
+                : 'Jadwal bentrok dengan jadwal lain untuk guru ini. Pilih waktu berbeda.');
         $flash('warning', $message);
     }
     $flash('success', 'Jadwal supervisi berhasil dibuat.');
 }
 
 if (in_array($action, ['approve', 'reject'], true)) {
-    if ($currentUser['role'] !== 'supervisor') {
+    if (!app_user_is_supervisory_role($currentUser)) {
         http_response_code(403);
         exit('Hanya supervisor yang dapat meninjau pengajuan jadwal.');
     }
@@ -349,9 +376,9 @@ if (in_array($action, ['approve', 'reject'], true)) {
     $reviewNotes = $notes !== '' ? $notes : null;
     if ($action === 'approve') {
         $pendingStatement = $pdo->prepare(
-            'SELECT teacher_id
-             FROM schedules
-             WHERE id = :id AND status = \'pending\''
+            'SELECT s.teacher_id
+             FROM schedules s
+             WHERE s.id = :id AND s.status = \'pending\''
         );
         $pendingStatement->execute(['id' => $scheduleId]);
         $teacherId = $pendingStatement->fetchColumn();
@@ -359,6 +386,9 @@ if (in_array($action, ['approve', 'reject'], true)) {
             $flash('warning', 'Pengajuan tidak ditemukan atau sudah ditinjau sebelumnya.');
         }
         $teacherId = (int) $teacherId;
+        if (!app_supervisor_has_active_teacher_assignment($pdo, (int) $currentUser['id'], $teacherId)) {
+            $flash('warning', 'Pengajuan tidak ditemukan atau bukan tanggung jawab Anda.');
+        }
         $pdo->beginTransaction();
         $conflict = null;
         $scheduleMissing = false;
@@ -379,6 +409,15 @@ if (in_array($action, ['approve', 'reject'], true)) {
             if ($pendingSchedule === false) {
                 $scheduleMissing = true;
             } else {
+                if (!app_supervisor_has_active_teacher_assignment(
+                    $pdo,
+                    (int) $currentUser['id'],
+                    (int) $pendingSchedule['teacher_id']
+                )) {
+                    $scheduleMissing = true;
+                }
+            }
+            if ($pendingSchedule !== false && !$scheduleMissing) {
                 $scheduleStart = new DateTimeImmutable(
                     $pendingSchedule['scheduled_at'],
                     new DateTimeZone('Asia/Jakarta')
@@ -448,7 +487,7 @@ if (in_array($action, ['approve', 'reject'], true)) {
     } else {
         $pdo->beginTransaction();
         $pendingStatement = $pdo->prepare(
-            'SELECT t.user_id
+            'SELECT t.user_id, s.teacher_id
              FROM schedules s
              JOIN teachers t ON t.id = s.teacher_id
              WHERE s.id = :id AND s.status = \'pending\'
@@ -456,10 +495,20 @@ if (in_array($action, ['approve', 'reject'], true)) {
              FOR UPDATE'
         );
         $pendingStatement->execute(['id' => $scheduleId]);
-        $teacherUserId = $pendingStatement->fetchColumn();
-        if ($teacherUserId === false) {
+        $pendingRow = $pendingStatement->fetch(PDO::FETCH_ASSOC);
+        if ($pendingRow === false) {
             $pdo->rollBack();
             $flash('warning', 'Pengajuan tidak ditemukan atau sudah ditinjau sebelumnya.');
+        }
+        $teacherLock = $pdo->prepare('SELECT id FROM teachers WHERE id = :id FOR UPDATE');
+        $teacherLock->execute(['id' => (int) $pendingRow['teacher_id']]);
+        if (!app_supervisor_has_active_teacher_assignment(
+            $pdo,
+            (int) $currentUser['id'],
+            (int) $pendingRow['teacher_id']
+        )) {
+            $pdo->rollBack();
+            $flash('warning', 'Pengajuan tidak ditemukan atau bukan tanggung jawab Anda.');
         }
         $statement = $pdo->prepare(
             'UPDATE schedules
@@ -486,10 +535,10 @@ if (in_array($action, ['approve', 'reject'], true)) {
             (int) $scheduleId,
             'Pengajuan jadwal ditolak.'
         );
-        if ($teacherUserId !== null) {
+        if ($pendingRow['user_id'] !== null) {
             app_create_notification(
                 $pdo,
-                (int) $teacherUserId,
+                (int) $pendingRow['user_id'],
                 'schedule.rejected',
                 'Pengajuan jadwal ditolak',
                 'Pengajuan jadwal supervisi Anda ditolak. Lihat catatan tinjauan pada jadwal.',

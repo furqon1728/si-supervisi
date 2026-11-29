@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-$currentUser = app_require_roles(['supervisor', 'teacher']);
+$currentUser = app_require_roles(['supervisor', 'principal', 'teacher']);
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/notifications.php';
 
@@ -30,7 +30,10 @@ $unreadCount = app_get_unread_notification_count($pdo, (int) $currentUser['id'])
 $escape = static function ($value): string {
     return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
 };
-$roleLabel = $currentUser['role'] === 'supervisor' ? 'Supervisor' : 'Guru';
+$roleLabel = $currentUser['role'] === 'principal'
+    ? 'Kepala Sekolah · Supervisor'
+    : ($currentUser['role'] === 'supervisor' ? 'Supervisor' : 'Guru');
+$isSupervisoryRole = app_user_is_supervisory_role($currentUser);
 $appTimezone = new DateTimeZone('Asia/Jakarta');
 ?>
 <!doctype html>
@@ -49,15 +52,17 @@ $appTimezone = new DateTimeZone('Asia/Jakarta');
             <div class="logo-section text-center">
                 <img class="school-logo" src="assets/images/logo-sekolah.svg" alt="Logo sekolah">
                 <h2>SI-SUPERVISI</h2>
-                <p><?= $roleLabel === 'Supervisor' ? 'Sistem Informasi Supervisi Pendidikan' : 'Portal Guru' ?></p>
+                <p><?= $isSupervisoryRole ? 'Sistem Informasi Supervisi Pendidikan' : 'Portal Guru' ?></p>
             </div>
             <ul class="menu-list">
-                <?php if ($currentUser['role'] === 'supervisor'): ?>
+                <?php if ($isSupervisoryRole): ?>
                     <li><a href="dashboard.php"><i class="fas fa-home"></i>Dashboard</a></li>
                     <li><a href="guru.php"><i class="fas fa-users"></i>Data Guru</a></li>
                     <li><a href="schedules.php"><i class="fas fa-calendar-check"></i>Jadwal Supervisi</a></li>
                     <li><a href="observations.php"><i class="fas fa-clipboard-check"></i>Observasi &amp; Penilaian</a></li>
-                    <li><a href="indicators.php"><i class="fas fa-list-check"></i>Indikator Penilaian</a></li>
+                    <?php if ($currentUser['role'] === 'supervisor'): ?>
+                        <li><a href="indicators.php"><i class="fas fa-list-check"></i>Indikator Penilaian</a></li>
+                    <?php endif; ?>
                     <li><a href="reports.php"><i class="fas fa-chart-column"></i>Laporan</a></li>
                     <li><a href="profile.php"><i class="fas fa-id-card"></i>Profil Saya</a></li>
                 <?php else: ?>
@@ -68,6 +73,7 @@ $appTimezone = new DateTimeZone('Asia/Jakarta');
                     <li><a href="reports.php"><i class="fas fa-chart-column"></i>Laporan Saya</a></li>
                 <?php endif; ?>
                 <?= app_notification_navigation_item($pdo, $currentUser) ?>
+                <?= app_principal_navigation_items($currentUser) ?>
                 <li><a href="change-password.php"><i class="fas fa-key"></i>Ubah Kata Sandi</a></li>
                 <hr>
                 <li>

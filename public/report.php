@@ -1,12 +1,13 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-$currentUser = app_require_roles(['supervisor', 'teacher']);
+$currentUser = app_require_roles(['supervisor', 'principal', 'teacher']);
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/notifications.php';
 require_once __DIR__ . '/../includes/school_media.php';
 require_once __DIR__ . '/../includes/teacher_profile.php';
+require_once __DIR__ . '/../includes/supervisor_assignments.php';
 
-$isSupervisor = $currentUser['role'] === 'supervisor';
+$isSupervisor = app_user_is_supervisory_role($currentUser);
 $isPdfDownload = ($_GET['download'] ?? '') === 'pdf';
 $teacherId = null;
 if (!$isSupervisor) {
@@ -42,7 +43,10 @@ $scheduleQuery =
      LEFT JOIN users reviewer ON reviewer.id = s.reviewed_by_user_id
      WHERE s.id = :id AND s.status = 'completed'";
 $scheduleParams = ['id' => $scheduleId];
-if (!$isSupervisor) {
+if ($isSupervisor) {
+    $scheduleQuery .= ' AND ' . app_supervisor_teacher_scope_sql('t', 'report_supervisor_id');
+    $scheduleParams['report_supervisor_id'] = (int) $currentUser['id'];
+} else {
     $scheduleQuery .= ' AND t.id = :teacher_id';
     $scheduleParams['teacher_id'] = $teacherId;
 }
@@ -100,7 +104,7 @@ if ($schoolSignatureSource === null && $hasPrincipalSignatory) {
         'SELECT signature_path
          FROM users
          WHERE name = :name
-           AND role IN (\'supervisor\', \'teacher\')
+           AND role IN (\'supervisor\', \'principal\', \'teacher\')
            AND is_active = 1
            AND signature_path IS NOT NULL
            AND signature_path <> \'\'
@@ -386,12 +390,15 @@ ob_start();
             </div>
             <ul class="menu-list">
                 <?= app_notification_navigation_item($pdo, $currentUser) ?>
+                <?= app_principal_navigation_items($currentUser) ?>
                 <?php if ($isSupervisor): ?>
                     <li><a href="dashboard.php"><i class="fas fa-home"></i>Dashboard</a></li>
                     <li><a href="guru.php"><i class="fas fa-users"></i>Data Guru</a></li>
                     <li><a href="schedules.php"><i class="fas fa-calendar-check"></i>Jadwal Supervisi</a></li>
                     <li><a href="observations.php"><i class="fas fa-clipboard-check"></i>Observasi &amp; Penilaian</a></li>
-                    <li><a href="indicators.php"><i class="fas fa-list-check"></i>Indikator Penilaian</a></li>
+                    <?php if ($currentUser['role'] === 'supervisor'): ?>
+                        <li><a href="indicators.php"><i class="fas fa-list-check"></i>Indikator Penilaian</a></li>
+                    <?php endif; ?>
                 <?php else: ?>
                     <li><a href="teacher/dashboard.php"><i class="fas fa-home"></i>Dashboard</a></li>
                     <li><a href="profile.php"><i class="fas fa-id-card"></i>Profil Saya</a></li>
@@ -421,7 +428,7 @@ ob_start();
                 </div>
                 <div class="user-info">
                     <?= app_user_avatar($currentUser) ?>
-                    <div><strong><?= $escape($currentUser['name']) ?></strong><br><span><?= $isSupervisor ? 'Supervisor' : 'Guru' ?></span></div>
+                    <div><strong><?= $escape($currentUser['name']) ?></strong><br><span><?= $currentUser['role'] === 'principal' ? 'Kepala Sekolah · Supervisor' : ($isSupervisor ? 'Supervisor' : 'Guru') ?></span></div>
                 </div>
             </div>
 

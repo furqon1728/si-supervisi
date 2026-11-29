@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-$currentUser = app_require_roles(['admin', 'supervisor', 'teacher']);
+$currentUser = app_require_roles(['admin', 'principal', 'supervisor', 'teacher']);
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/audit_log.php';
 require_once __DIR__ . '/../includes/user_media.php';
@@ -65,8 +65,12 @@ $hasSignatureUpload = is_array($signatureUpload) && ($signatureUpload['error'] ?
 
 if ($error === '' && $removePhoto && $hasPhotoUpload) {
     $error = 'Pilih antara menghapus atau mengganti foto, bukan keduanya.';
-} elseif ($error === '' && $currentUser['role'] === 'admin' && ($removeSignature || $hasSignatureUpload)) {
-    $error = 'Akun admin tidak mengelola tanda tangan melalui profil.';
+} elseif (
+    $error === ''
+    && !in_array($currentUser['role'], ['supervisor', 'principal', 'teacher'], true)
+    && ($removeSignature || $hasSignatureUpload)
+) {
+    $error = 'Role akun ini tidak mengelola tanda tangan melalui profil.';
 } elseif ($error === '' && $removeSignature && $hasSignatureUpload) {
     $error = 'Pilih antara menghapus atau mengganti tanda tangan, bukan keduanya.';
 } elseif ($error === '' && $hasSignatureUpload && !$signatureConsent) {

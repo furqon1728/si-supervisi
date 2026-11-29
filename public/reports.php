@@ -1,24 +1,28 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-$currentUser = app_require_roles(['supervisor', 'teacher']);
+$currentUser = app_require_roles(['supervisor', 'principal', 'teacher']);
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/notifications.php';
 require_once __DIR__ . '/../includes/teacher_profile.php';
+require_once __DIR__ . '/../includes/supervisor_assignments.php';
 
-$isSupervisor = $currentUser['role'] === 'supervisor';
+$isSupervisor = app_user_is_supervisory_role($currentUser);
 if (!$isSupervisor) {
     app_require_teacher_profile($pdo, $currentUser);
 }
 $teacherId = null;
 if ($isSupervisor) {
-    $reports = $pdo->query(
+    $reportsStatement = $pdo->prepare(
         "SELECT s.id, s.scheduled_at, t.name AS teacher_name, t.subject,
                 (SELECT COUNT(*) FROM observations o WHERE o.schedule_id = s.id) AS stage_count
          FROM schedules s
          JOIN teachers t ON t.id = s.teacher_id
          WHERE s.status = 'completed'
+           AND " . app_supervisor_teacher_scope_sql('t', 'reports_supervisor_id') . "
          ORDER BY s.scheduled_at DESC, s.id DESC"
-    )->fetchAll(PDO::FETCH_ASSOC);
+    );
+    $reportsStatement->execute(['reports_supervisor_id' => (int) $currentUser['id']]);
+    $reports = $reportsStatement->fetchAll(PDO::FETCH_ASSOC);
 } else {
     $teacherStatement = $pdo->prepare(
         'SELECT id FROM teachers WHERE user_id = :user_id LIMIT 1'
@@ -66,12 +70,15 @@ $escape = static function ($value): string {
             </div>
             <ul class="menu-list">
                 <?= app_notification_navigation_item($pdo, $currentUser) ?>
+                <?= app_principal_navigation_items($currentUser) ?>
                 <?php if ($isSupervisor): ?>
                     <li><a href="dashboard.php"><i class="fas fa-home"></i>Dashboard</a></li>
                     <li><a href="guru.php"><i class="fas fa-users"></i>Data Guru</a></li>
                     <li><a href="schedules.php"><i class="fas fa-calendar-check"></i>Jadwal Supervisi</a></li>
                     <li><a href="observations.php"><i class="fas fa-clipboard-check"></i>Observasi &amp; Penilaian</a></li>
-                    <li><a href="indicators.php"><i class="fas fa-list-check"></i>Indikator Penilaian</a></li>
+                    <?php if ($currentUser['role'] === 'supervisor'): ?>
+                        <li><a href="indicators.php"><i class="fas fa-list-check"></i>Indikator Penilaian</a></li>
+                    <?php endif; ?>
                 <?php else: ?>
                     <li><a href="teacher/dashboard.php"><i class="fas fa-home"></i>Dashboard</a></li>
                     <li><a href="profile.php"><i class="fas fa-id-card"></i>Profil Saya</a></li>
@@ -101,7 +108,7 @@ $escape = static function ($value): string {
                 </div>
                 <div class="user-info">
                     <?= app_user_avatar($currentUser) ?>
-                    <div><strong><?= $escape($currentUser['name']) ?></strong><br><span><?= $isSupervisor ? 'Supervisor' : 'Guru' ?></span></div>
+                    <div><strong><?= $escape($currentUser['name']) ?></strong><br><span><?= $currentUser['role'] === 'principal' ? 'Kepala Sekolah · Supervisor' : ($isSupervisor ? 'Supervisor' : 'Guru') ?></span></div>
                 </div>
             </div>
 

@@ -71,6 +71,7 @@ $eventsStatement->execute($parameters);
 $events = $eventsStatement->fetchAll(PDO::FETCH_ASSOC);
 $roleLabels = [
     'admin' => 'Admin',
+    'principal' => 'Kepala Sekolah',
     'supervisor' => 'Supervisor',
     'teacher' => 'Guru',
 ];
@@ -80,6 +81,7 @@ $entityLabels = [
     'teacher' => 'Guru',
     'schedule' => 'Jadwal',
     'document' => 'Dokumen',
+    'assignment' => 'Penugasan',
     'observation' => 'Observasi',
     'indicator' => 'Indikator',
     'school_settings' => 'Data sekolah',

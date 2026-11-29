@@ -1,11 +1,12 @@
 <?php
 require_once __DIR__ . '/../includes/auth.php';
-$currentUser = app_require_roles(['supervisor', 'teacher']);
+$currentUser = app_require_roles(['supervisor', 'principal', 'teacher']);
 require_once __DIR__ . '/../includes/db.php';
 require_once __DIR__ . '/../includes/audit_log.php';
 require_once __DIR__ . '/../includes/notifications.php';
 require_once __DIR__ . '/../includes/supervision_documents.php';
 require_once __DIR__ . '/../includes/teacher_profile.php';
+require_once __DIR__ . '/../includes/supervisor_assignments.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
     header('Allow: POST');
@@ -47,7 +48,7 @@ $flash = static function (string $type, string $message) use ($scheduleId, $stag
 };
 
 $scheduleStatement = $pdo->prepare(
-    "SELECT s.status, s.reviewed_by_user_id, t.user_id AS teacher_user_id
+    "SELECT s.status, s.reviewed_by_user_id, s.teacher_id, t.user_id AS teacher_user_id
      FROM schedules s
      JOIN teachers t ON t.id = s.teacher_id
      WHERE s.id = :id
@@ -59,11 +60,21 @@ if ($schedule === false || !in_array($schedule['status'], ['approved', 'complete
     http_response_code(404);
     exit('Jadwal tidak ditemukan atau belum disetujui.');
 }
+if (
+    app_user_is_supervisory_role($currentUser)
+    && !app_supervisor_has_active_teacher_assignment(
+        $pdo,
+        (int) $currentUser['id'],
+        (int) $schedule['teacher_id']
+    )
+) {
+    http_response_code(404);
+    exit('Jadwal tidak ditemukan atau bukan tanggung jawab Anda.');
+}
 $action = $_POST['action'] ?? null;
 if ($action === 'review') {
     if (
-        $currentUser['role'] !== 'supervisor'
-        || (int) $schedule['reviewed_by_user_id'] !== (int) $currentUser['id']
+        !app_user_is_supervisory_role($currentUser)
         || $category !== 'lesson_plan'
     ) {
         http_response_code(403);
@@ -89,6 +100,16 @@ if ($action === 'review') {
     }
 
     $pdo->beginTransaction();
+    $teacherLock = $pdo->prepare('SELECT id FROM teachers WHERE id = :id FOR UPDATE');
+    $teacherLock->execute(['id' => (int) $schedule['teacher_id']]);
+    if (!app_supervisor_has_active_teacher_assignment(
+        $pdo,
+        (int) $currentUser['id'],
+        (int) $schedule['teacher_id']
+    )) {
+        $pdo->rollBack();
+        $flash('warning', 'Penugasan guru sudah berakhir. RPP tidak dapat ditelaah.');
+    }
     $documentStatement = $pdo->prepare(
         'SELECT id, review_status
          FROM supervision_documents
@@ -309,17 +330,19 @@ try {
         $scheduleId,
         count($uploads) . ' lampiran kategori ' . $category . ' diunggah.'
     );
-    if ($category === 'lesson_plan' && $lockedSchedule['reviewed_by_user_id'] !== null) {
-        app_create_notification(
-            $pdo,
-            (int) $lockedSchedule['reviewed_by_user_id'],
-            'document.uploaded',
-            'RPP baru menunggu telaah',
-            'RPP baru dari ' . $currentUser['name'] . ' menunggu telaah supervisor.',
-            'observation.php?schedule_id=' . $scheduleId . '&stage=pre_observation',
-            'schedule',
-            $scheduleId
-        );
+    if ($category === 'lesson_plan') {
+        foreach (app_get_active_teacher_supervisor_ids($pdo, (int) $schedule['teacher_id']) as $supervisorId) {
+            app_create_notification(
+                $pdo,
+                $supervisorId,
+                'document.uploaded',
+                'RPP baru menunggu telaah',
+                'RPP baru dari ' . $currentUser['name'] . ' menunggu telaah supervisor.',
+                'observation.php?schedule_id=' . $scheduleId . '&stage=pre_observation',
+                'schedule',
+                $scheduleId
+            );
+        }
     }
     $pdo->commit();
     $committed = true;

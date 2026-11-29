@@ -110,7 +110,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         unset($_SESSION['teacher_csv_import_pending']);
         try {
             $importResult = app_commit_teacher_csv_import($pdo, $rowsToImport, $currentUser);
-            $message = $importResult['imported'] . ' profil guru berhasil diimpor.';
+            $message = $importResult['imported'] . ' profil guru berhasil diimpor. Profil menunggu penetapan Supervisor oleh Kepala Sekolah.';
             if ($importResult['linked'] > 0) {
                 $message .= ' ' . $importResult['linked'] . ' akun Guru juga ditautkan.';
             }
@@ -225,6 +225,7 @@ $escape = static function ($value): string {
                 <h2 class="h5">1. Siapkan file CSV</h2>
                 <p>Template berisi kolom <code>nama</code>, <code>nip</code>, <code>mata_pelajaran</code>, <code>email</code>, <code>telepon</code>, dan <code>username</code> opsional. Lima kolom lama tetap didukung; urutan kolom boleh diubah dan pemisah koma atau titik koma diterima.</p>
                 <p>Nama wajib diisi. NIP, mata pelajaran, email, dan telepon boleh kosong. Isi <code>username</code> hanya jika akun Guru aktif sudah dibuat dan ingin ditautkan sekarang; kosongkan untuk mengimpor profil saja. NIP duplikat atau username yang tidak cocok akan membatalkan seluruh impor. Simpan file dengan encoding UTF-8.</p>
+                <p>Profil hasil impor belum dapat diakses oleh Supervisor sampai Kepala Sekolah menetapkan tepat satu Supervisor untuk Guru tersebut.</p>
                 <a class="btn btn-outline-success mb-3" href="assets/template-guru.csv" download>
                     <i class="fas fa-download me-1" aria-hidden="true"></i>Unduh template CSV
                 </a>
@@ -245,7 +246,7 @@ $escape = static function ($value): string {
             <?php if ($previewRows !== []): ?>
                 <section class="panel-card mt-4">
                     <h2 class="h5">2. Pratinjau data</h2>
-                    <p><?= count($previewRows) ?> profil valid ditemukan. Akun portal tidak dibuat; username yang diisi akan ditautkan pada transaksi yang sama.</p>
+                    <p><?= count($previewRows) ?> profil valid ditemukan. Akun portal tidak dibuat; username yang diisi akan ditautkan pada transaksi yang sama. Semua profil menunggu penetapan Supervisor oleh Kepala Sekolah.</p>
                     <div class="table-responsive">
                         <table class="table align-middle">
                             <thead>
