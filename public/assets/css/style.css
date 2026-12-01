@@ -342,6 +342,46 @@ body{
     box-shadow:0 0 0 .2rem rgba(215,180,91,.2);
 }
 
+.password-field{
+    position:relative;
+}
+
+.password-field .password-input{
+    padding-right:3rem;
+}
+
+.password-field .password-toggle{
+    position:absolute;
+    top:50%;
+    right:5px;
+    z-index:4;
+    display:grid;
+    width:36px;
+    height:36px;
+    padding:0;
+    place-items:center;
+    color:var(--app-muted);
+    background:transparent;
+    border:0;
+    border-radius:7px;
+    transform:translateY(-50%);
+    touch-action:none;
+    user-select:none;
+    cursor:pointer;
+    transition:background-color .18s ease,color .18s ease;
+}
+
+.password-field .password-toggle:hover{
+    color:var(--app-navy);
+    background:#f3f6f9;
+}
+
+.password-field .password-toggle:focus-visible{
+    color:var(--app-navy);
+    outline:0;
+    box-shadow:0 0 0 .2rem rgba(215,180,91,.3);
+}
+
 .form-check-input:checked{
     border-color:var(--app-navy);
     background-color:var(--app-navy);

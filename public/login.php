@@ -98,7 +98,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Masuk | SI-SUPERVISI</title>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.9/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-yEPZ7jP9S0QKiUQ0m3jjsO4ProIW7wvR9gXkI7JOGa2XVsw53Yke2bsdkBbjmmiX" crossorigin="anonymous">
-    <link rel="stylesheet" href="assets/css/style.css">
+    <link rel="stylesheet" href="assets/css/style.css?v=password-toggle-hold-20261201">
 </head>
 <body class="auth-page">
     <main class="auth-card">
@@ -143,18 +143,75 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             <div class="mb-4">
                 <label for="password" class="form-label">Kata sandi</label>
-                <input
-                    type="password"
-                    class="form-control"
-                    id="password"
-                    name="password"
-                    autocomplete="current-password"
-                    required
-                >
+                <div class="password-field">
+                    <input
+                        type="password"
+                        class="form-control password-input"
+                        id="password"
+                        name="password"
+                        autocomplete="current-password"
+                        required
+                    >
+                    <button
+                        type="button"
+                        class="password-toggle"
+                        id="toggle-password"
+                        aria-controls="password"
+                        aria-label="Tahan untuk melihat kata sandi"
+                        aria-pressed="false"
+                    >
+                        <svg id="password-eye" xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                            <path d="M16 8s-3-5.5-8-5.5S0 8 0 8s3 5.5 8 5.5S16 8 16 8ZM1.173 8a13.1 13.1 0 0 1 1.66-2.043C4.12 4.77 5.96 3.5 8 3.5s3.88 1.27 5.168 2.457A13.1 13.1 0 0 1 14.828 8a13.1 13.1 0 0 1-1.66 2.043C11.88 11.23 10.04 12.5 8 12.5s-3.88-1.27-5.168-2.457A13.1 13.1 0 0 1 1.172 8Z"/>
+                            <path d="M8 5.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5ZM4.5 8a3.5 3.5 0 1 1 7 0 3.5 3.5 0 0 1-7 0Z"/>
+                        </svg>
+                        <svg id="password-eye-slash" xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true" focusable="false" hidden>
+                            <path d="m10.79 12.912-1.614-1.615A3.5 3.5 0 0 1 4.703 6.824L2.294 4.415C.938 5.363 0 6.5 0 6.5s3 5.5 8 5.5c1.01 0 1.94-.18 2.79-.5ZM5.21 3.088l1.614 1.615A3.5 3.5 0 0 1 11.297 9.176l2.409 2.409C15.062 10.637 16 9.5 16 9.5s-3-5.5-8-5.5c-1.01 0-1.94.18-2.79.5Z"/>
+                            <path d="M13.646 14.354 1.646 2.354l.708-.708 12 12-.708.708Z"/>
+                        </svg>
+                    </button>
+                </div>
             </div>
 
             <button type="submit" class="btn btn-success w-100">Masuk</button>
         </form>
     </main>
+    <script>
+        const passwordInput = document.getElementById('password');
+        const togglePasswordButton = document.getElementById('toggle-password');
+        const passwordEye = document.getElementById('password-eye');
+        const passwordEyeSlash = document.getElementById('password-eye-slash');
+
+        const setPasswordVisibility = (isVisible) => {
+            passwordInput.type = isVisible ? 'text' : 'password';
+            togglePasswordButton.setAttribute('aria-pressed', String(isVisible));
+            passwordEye.hidden = isVisible;
+            passwordEyeSlash.hidden = !isVisible;
+        };
+
+        togglePasswordButton.addEventListener('pointerdown', (event) => {
+            if (event.button !== 0) {
+                return;
+            }
+            event.preventDefault();
+            togglePasswordButton.setPointerCapture(event.pointerId);
+            setPasswordVisibility(true);
+        });
+        togglePasswordButton.addEventListener('pointerup', () => setPasswordVisibility(false));
+        togglePasswordButton.addEventListener('pointercancel', () => setPasswordVisibility(false));
+        togglePasswordButton.addEventListener('lostpointercapture', () => setPasswordVisibility(false));
+        togglePasswordButton.addEventListener('keydown', (event) => {
+            if (event.key === ' ' || event.key === 'Enter') {
+                event.preventDefault();
+                setPasswordVisibility(true);
+            }
+        });
+        togglePasswordButton.addEventListener('keyup', (event) => {
+            if (event.key === ' ' || event.key === 'Enter') {
+                setPasswordVisibility(false);
+            }
+        });
+        togglePasswordButton.addEventListener('blur', () => setPasswordVisibility(false));
+        window.addEventListener('blur', () => setPasswordVisibility(false));
+    </script>
 </body>
 </html>
