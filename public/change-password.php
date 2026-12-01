@@ -64,6 +64,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 <!doctype html>
 <html lang="id">
 <head>
+    <link rel="icon" type="image/png" href="/public/assets/favicon.png">
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Ubah Kata Sandi | SI-SUPERVISI</title>

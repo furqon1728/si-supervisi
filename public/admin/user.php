@@ -57,6 +57,7 @@ $roleLabels = [
 <!doctype html>
 <html lang="id">
 <head>
+    <link rel="icon" type="image/png" href="/public/assets/favicon.png">
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Kelola Akun | SI-SUPERVISI</title>
