@@ -1,4 +1,4 @@
-# SI-SUPERVISI
+# SI-SUPERVISI (FULL BUATAN COPILOT)
 
 Aplikasi web untuk mengelola proses supervisi pendidikan di sekolah, mulai dari data guru dan pengajuan jadwal hingga pencatatan observasi dan laporan.
 
